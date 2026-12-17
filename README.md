@@ -13,3 +13,7 @@ A replacement controller for a Proflame 2 gas fireplace, built on an ESP32-S3-N1
 - `captures/flipper/Fire_on.sub`, `Fire_off.sub`: original Flipper Zero recordings of the real remote (2026-12-12).
 - `captures/flipper/Proflame_Full/`: generated 68-file Flipper pack, with `manifest.json` (every state and payload) and `Tools/` (generator and decoder).
 - `captures/flipper/Fireplace_Remote_Setup/`: 5-button Flipper Sub-GHz Remote map.
+
+## Design
+
+- `docs/design.md`: requirements and design (firmware choice, controls, thermostat, 12-hour limit, monitoring), with open questions.
