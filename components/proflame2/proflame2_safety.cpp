@@ -21,7 +21,7 @@ static constexpr uint32_t kSaveCheckMs = 1000;
 
 void ProFlame2Component::safety_setup_() {
   this->pref_settings_ = global_preferences->make_preference<PersistedSettings>(
-      fnv1_hash("proflame2_settings_v1"));
+      fnv1_hash("proflame2_settings_v2"));
 
   PersistedSettings stored{};
   const bool have = this->pref_settings_.load(&stored) &&
@@ -43,13 +43,20 @@ void ProFlame2Component::safety_setup_() {
       this->current_state_.aux_power = stored.aux != 0;
     if (this->pilot_switch_ != nullptr)
       this->current_state_.pilot_cpi = stored.pilot_cpi != 0;
-    if (this->runtime_limit_number_ != nullptr)
+    // The user's runtime limit survives a reboot, but a changed YAML value
+    // wins, and YAML "none" can't be overridden from flash.
+    if (this->runtime_limit_number_ != nullptr && this->yaml_runtime_limit_s_ != 0 &&
+        stored.yaml_runtime_limit_s == this->yaml_runtime_limit_s_ &&
+        stored.runtime_limit_s >= 1800)
       this->runtime_limit_s_ = stored.runtime_limit_s;
     this->boot_off_pending_ = stored.burner_on != 0;
   }
   this->current_state_.power = false;
   this->current_state_.light_level = 0;  // light can't be on with power off
   this->saved_ = stored;  // keeps burner_on until the boot OFF is queued
+  if (this->runtime_limit_s_ == 0)
+    ESP_LOGW(TAG, "Runtime limit is OFF (runtime_limit: none in the config): "
+                  "nothing will turn the fireplace off by itself");
 
   ESP_LOGI(TAG, "Boot: settings %s, runtime limit %s, %s",
            have ? "restored" : "defaults",
@@ -82,13 +89,13 @@ void ProFlame2Component::note_user_command() {
 }
 
 void ProFlame2Component::set_runtime_limit_from_user(float hours) {
-  if (std::isnan(hours) || hours < 0) hours = 0;
+  // Off is only possible from the config (runtime_limit: none), never from
+  // the UI: the smallest UI value is 0.5 h.
+  if (std::isnan(hours) || hours < 0.5f) hours = 0.5f;
   this->runtime_limit_s_ = static_cast<uint32_t>(hours * 3600.0f + 0.5f);
   if (this->runtime_limit_number_)
     this->runtime_limit_number_->publish_state(this->runtime_limit_s_ / 3600.0f);
-  ESP_LOGI(TAG, "Runtime limit set to %.1f h%s", hours, hours == 0 ? " (no limit)" : "");
-  if (this->runtime_limit_s_ == 0)
-    ESP_LOGW(TAG, "Runtime limit is off: nothing will turn the fireplace off by itself");
+  ESP_LOGI(TAG, "Runtime limit set to %.1f h", hours);
   this->note_user_command();
 }
 
@@ -117,6 +124,7 @@ void ProFlame2Component::save_settings_() {
   now_s.aux = this->current_state_.aux_power;
   now_s.pilot_cpi = this->current_state_.pilot_cpi;
   now_s.runtime_limit_s = this->runtime_limit_s_;
+  now_s.yaml_runtime_limit_s = this->yaml_runtime_limit_s_;
 
   if (memcmp(&now_s, &this->saved_, sizeof(now_s)) == 0) return;
   const bool burner_changed = now_s.burner_on != this->saved_.burner_on;

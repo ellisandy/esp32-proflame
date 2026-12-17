@@ -2,6 +2,12 @@
 # logs to a syslog receiver such as Grafana Alloy feeding Loki.
 # Include it only if you run that stack; set syslog_ip in substitutions.
 
+substitutions:
+  # Address of your syslog receiver (for example Grafana Alloy's
+  # loki.source.syslog listener). Override in your main YAML.
+  syslog_ip: 192.0.2.1
+  syslog_port: "514"
+
 prometheus:
 
 udp:

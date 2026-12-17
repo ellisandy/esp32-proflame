@@ -118,7 +118,10 @@ class ProFlame2Component : public Component,
   void safety_off(const char *reason);
 
   // Runtime limit in seconds; 0 means no limit. Default 12 h.
-  void set_runtime_limit_s(uint32_t s) { this->runtime_limit_s_ = s; }
+  void set_runtime_limit_s(uint32_t s) {
+    this->runtime_limit_s_ = s;
+    this->yaml_runtime_limit_s_ = s;
+  }
   uint32_t get_runtime_limit_s() const { return this->runtime_limit_s_; }
   void set_runtime_limit_from_user(float hours);
   void set_runtime_limit_number(number::Number *n) { this->runtime_limit_number_ = n; }
@@ -355,9 +358,11 @@ class ProFlame2Component : public Component,
     uint8_t burner_on;  // last thing we sent was ON
     uint8_t flame, fan, light;
     uint8_t secondary, aux, pilot_cpi;
-    uint32_t runtime_limit_s;
+    uint32_t runtime_limit_s;       // value in use (YAML or the user's)
+    uint32_t yaml_runtime_limit_s;  // YAML value at the last boot
   } __attribute__((packed));
-  static constexpr uint8_t kSettingsVersion = 1;
+  static constexpr uint8_t kSettingsVersion = 2;
+  uint32_t yaml_runtime_limit_s_{12 * 3600};
   void safety_setup_();
   void safety_loop_();
   void save_settings_();

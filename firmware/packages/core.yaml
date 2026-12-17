@@ -25,7 +25,7 @@ proflame2:
     mode: slider
 
   runtime_limit_number:
-    name: "Runtime limit (h, 0 = off)"
+    name: "Runtime limit (hours)"
     mode: box
   remaining_runtime:
     name: "Runtime remaining"

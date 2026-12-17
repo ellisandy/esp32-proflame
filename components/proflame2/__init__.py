@@ -278,7 +278,7 @@ async def to_code(config):
     if CONF_RUNTIME_LIMIT_NUMBER in config:
         await _add_number(
             var, config[CONF_RUNTIME_LIMIT_NUMBER], var.set_runtime_limit_number,
-            min_value=0, max_value=24, step=0.5,
+            min_value=0.5, max_value=24, step=0.5,
         )
     if CONF_REMAINING_RUNTIME in config:
         s = await sensor.new_sensor(config[CONF_REMAINING_RUNTIME])

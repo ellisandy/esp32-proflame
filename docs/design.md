@@ -84,6 +84,8 @@ So the controller never depends on it. If Jack wants it later, it can be the sec
 
 ### 4.3 Radio
 
+Wiring for the generic ESP32-S3 + CC1101 build (also in `firmware/boards/esp32s3-cc1101.yaml`): VCC to 3V3 (never 5 V), GND, SCK GPIO12, MOSI GPIO11, MISO GPIO13, CSN GPIO10, GDO0 GPIO9, GDO2 unconnected. These avoid the N16R8's flash/PSRAM pins (26–37) and the strapping pins (0, 3, 45, 46). Attach the antenna before the board ever runs the firmware.
+
 CC1101 on SPI with GDO0 wired (needed for receive). Use 315 MHz tuned parts if available **(guess: Jack's module is a multi-band board; check its matching network)**.
 
 ## 5. Manual controls (Home Assistant and on-device web UI)
@@ -240,7 +242,7 @@ Reading of Jack's ask (guess, confirm): another Proflame 2 owner with an ESP32 a
 - **Jack's install:** flame and fan only; light, aux and secondary hidden (sent as 0, 0 and 1); pilot **IPI** (pilot bit 0, which matches his capture).
 - **Any temperature sensor.** The thermostat takes any ESPHome sensor by `id` (SHT4x, DHT22, BME280, an HA sensor). The SHT40 is the documented default, not a requirement.
 - **Settings live on the device, not in the build** (so one prebuilt firmware fits everyone, 9.5): fitted features, runtime limit, minimum times and the optional log address are config entities in HA and the web page, stored in flash.
-- **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The runtime limit is the owner's choice (Jack, 2026-12-17: "Users should be able to decide"): default 12 hours, any value allowed. Turning it off needs an explicit `runtime_limit: none` and logs a warning at every boot **(my reading of "decide"; confirm)**. Jack's own install keeps 12 hours.
+- **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The runtime limit is the owner's choice (Jack, 2026-12-17: "Users should be able to decide"): default 12 hours, set in the config and adjustable on the device from 0.5 to 24 hours. Turning it off is possible only in the config (`runtime_limit: none`), never from the web page or HA, and logs a warning at every boot **(my reading of "decide"; confirm)**. A changed config value wins over the one saved on the device. Jack's own install keeps 12 hours.
 - **Board profiles.** Pin maps as ESPHome packages: generic ESP32-S3 + CC1101 breakout (Jack's build), plus the LilyGO T-Embed CC1101 that the prior art supports. Classic ESP32 builds should work but are untested.
 - **HA optional.** Everything works from the device's own web page; HA is an extra. Same for monitoring.
 - **Temperature sensor optional** (Jack, 2026-12-17). With no sensor configured the device runs in **manual mode only**: no climate entity, no thermostat settings, everything else (controls, runtime limit, boot-off rule, monitoring) unchanged. Adding a sensor later and the `thermostat` package turns thermostat mode on.
@@ -280,7 +282,7 @@ Two ways in, one ending:
 
 What the build does:
 
-- **Device web page:** on the home network at `http://<name>.local` (and the device's IP), works without HA, behind a username and password (ESPHome `web_server` auth). The Prometheus `/metrics` endpoint sits behind the same login.
+- **Device web page:** on the home network at `http://<name>.local` (and the device's IP), works without HA, behind a username and password (ESPHome `web_server` auth). The Prometheus `/metrics` endpoint sits behind the same login (checked in ESPHome 2026.12.1: it registers through the guarded handler), so a Prometheus scrape job needs `basic_auth`.
 - **Home Assistant link:** the ESPHome native API with its encryption key (Noise protocol), so HA traffic is encrypted and only a client with the key can control the fireplace.
 - **Updates:** OTA needs a password.
 - **Setup hotspot:** only appears when the home Wi-Fi can't be reached, and has its own password.

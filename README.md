@@ -6,7 +6,7 @@ A replacement controller for Proflame 2 gas fireplaces (MIT licence, meant for a
 
 - RF: 315.000 MHz, OOK, symbol time about 415 µs. Protocol: Proflame 2, as decoded in [phidauex/proflame2-esp](https://github.com/phidauex/proflame2-esp) ([protocol notes](https://github.com/phidauex/proflame2-esp/blob/main/docs/protocol.md)).
 - Every command is a 7-byte frame carrying the whole state: power, flame 0–6, fan 0–6, light 0–6, aux, secondary burner, pilot mode (CPI/IPI) and a thermostat flag. The fireplace has no readback.
-- Recorded from the real remote: ON (flame 6, fan 2) and OFF. All other presets are generated and have not been tried on the fireplace. The cmd2 checksum mapping is still provisional; one more real-remote recording at a different flame or fan setting would confirm it.
+- Recorded from the real remote: ON (flame 6, fan 2) and OFF. The generated Flipper presets were also used on the maintainer's fireplace and worked as expected, which confirms the checksum mapping in practice.
 
 ## Layout
 
