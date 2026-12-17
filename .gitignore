@@ -13,3 +13,4 @@ private/
 .env
 .venv/
 .esphome/
+.build/

@@ -1,0 +1,56 @@
+# Required: the radio, manual controls, runtime limit and boot-off rule.
+# Fitted features: add or remove the matching entity block in your main YAML
+# (see ../fireplace.yaml). A feature with no entity is sent at its default.
+
+proflame2:
+  id: fireplace
+  # Each owner chooses. Default 12 h; "none" turns the limit off (not advised).
+  runtime_limit: ${runtime_limit}
+  # Values sent for features you don't have, and starting values for the
+  # rest. These are the original remote's own baseline.
+  defaults:
+    flame: 6
+    fan: 2
+    light: 0
+    secondary_flame: true
+    aux: false
+    pilot: ${pilot_mode}
+
+  power:
+    name: "Fireplace"
+    icon: "mdi:fireplace"
+  flame:
+    name: "Flame"
+    icon: "mdi:fire"
+    mode: slider
+
+  runtime_limit_number:
+    name: "Runtime limit (h, 0 = off)"
+    mode: box
+  remaining_runtime:
+    name: "Runtime remaining"
+  last_off_reason:
+    name: "Last automatic off"
+  extend:
+    name: "Extend runtime"
+  emergency_off:
+    name: "Emergency off"
+
+  pair:
+    name: "Pair remote"
+    icon: "mdi:remote"
+    entity_category: config
+  pair_confirm:
+    name: "Confirm pairing"
+    icon: "mdi:check-circle-outline"
+    entity_category: config
+  pair_cancel:
+    name: "Cancel pairing"
+    icon: "mdi:close-circle-outline"
+    entity_category: config
+  pairing_source_sensor:
+    name: "Pairing source"
+
+substitutions:
+  runtime_limit: 12h
+  pilot_mode: ipi

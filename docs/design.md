@@ -276,6 +276,27 @@ Two ways in, one ending:
 - **Custom:** copy the example YAML that pulls our packages from GitHub, add `secrets.yaml`, flash from the ESPHome dashboard or CLI.
 - **Then:** open the device web page or HA (auto-discovered), press **Pair remote** and a few buttons on the original remote; test **Off** first, then **On**; switch off features the fireplace doesn't have; set the runtime limit, minimum times and, if wanted, a log address.
 
+### 9.6 Security (Jack, 2026-12-17: "good security")
+
+What the build does:
+
+- **Device web page:** on the home network at `http://<name>.local` (and the device's IP), works without HA, behind a username and password (ESPHome `web_server` auth). The Prometheus `/metrics` endpoint sits behind the same login.
+- **Home Assistant link:** the ESPHome native API with its encryption key (Noise protocol), so HA traffic is encrypted and only a client with the key can control the fireplace.
+- **Updates:** OTA needs a password.
+- **Setup hotspot:** only appears when the home Wi-Fi can't be reached, and has its own password.
+- **No shared secrets:** every install has its own keys and passwords in its own git-ignored `secrets.yaml`; nothing in the repo works as a default login. A placeholder serial of 0 means "not paired", and the controller refuses to transmit until it has a real identity.
+- **Pairing** only listens for 60 s after someone presses Pair, and needs the physical original remote.
+
+Limits to be honest about:
+
+- The web page is **plain HTTP** with basic auth: someone already on the same network could sniff the password. ESPHome's web server doesn't do HTTPS on the ESP32 **(guess, check before publishing)**. So: keep it on the home or IoT network, never port-forward it, and use HA (which has its own login and TLS) for access from outside.
+- **The easy browser-flash path** can't ship a password or key everyone shares. Proposed: the prebuilt firmware comes up with the web page and API locked until the owner sets a password during first setup, or the owner "adopts" it in the ESPHome dashboard, which generates their own keys and rebuilds. Decide before publishing (open question).
+
+### 9.7 Device web page (Jack, 2026-12-17: "friendly for mobile or a laptop")
+
+- First build: ESPHome's standard page (`web_server` version 3), which works on a phone and a laptop but is a generic list of controls.
+- Next: our own fireplace page, served from the device itself (no internet needed, embedded in the firmware with `web_server: js_include`). Big **On/Off**, flame and fan sliders, the runtime countdown with **Extend**, a clearly separate **Emergency off**, current temperature and setpoint when a sensor is fitted, and settings (runtime limit, fitted features, minimum times, pairing) behind a Settings section. Layout adapts from phone to laptop; large touch targets; works in light and dark mode.
+
 ### 9.5 Publishing
 
 - **Licence: MIT** (Jack, 2026-12-17: "MIT is great"). `LICENSE` is committed. The radio code copied from proflame2-esp (also MIT) keeps its original copyright notice.
@@ -320,3 +341,4 @@ Two ways in, one ending:
 16. **Upstream:** the "radio code" is proflame2-esp's code that builds and sends the 7-byte Proflame frame over the CC1101. Copy it into this repo (proposed, so their changes can't change what we transmit), or send our improvements back to them as well?
 17. ~~**Hard cap:**~~ Answered 2026-12-17: owners decide; default 12 hours (9.1). Confirm that "decide" includes turning it off.
 18. **OTA during a burn:** OK that an update or restart while the fire is on turns it off (7.3)?
+19. **Easy-path security:** for the prebuilt firmware, set the password on first setup, or require adoption in the ESPHome dashboard (9.6)?

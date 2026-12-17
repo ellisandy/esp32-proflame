@@ -1,0 +1,35 @@
+# Generic ESP32-S3 dev board (tested target: ESP32-S3-N16R8) + CC1101 breakout.
+# Proposed wiring (override any pin with substitutions in your main YAML):
+#   CC1101  ESP32-S3
+#   VCC     3V3          (never 5 V)
+#   GND     GND
+#   SCK     GPIO12
+#   MOSI    GPIO11  (SI)
+#   MISO    GPIO13  (SO / GDO1)
+#   CSN     GPIO10
+#   GDO0    GPIO9        (needed to pair with your remote)
+#   GDO2    not connected
+# GPIO35-37 are taken by the octal PSRAM on N16R8 boards: don't use them.
+
+substitutions:
+  spi_clk_pin: GPIO12
+  spi_mosi_pin: GPIO11
+  spi_miso_pin: GPIO13
+  cc1101_cs_pin: GPIO10
+  cc1101_gdo0_pin: GPIO9
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+spi:
+  clk_pin: ${spi_clk_pin}
+  mosi_pin: ${spi_mosi_pin}
+  miso_pin: ${spi_miso_pin}
+
+proflame2:
+  cs_pin: ${cc1101_cs_pin}
+  gdo0_pin: ${cc1101_gdo0_pin}

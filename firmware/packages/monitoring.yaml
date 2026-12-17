@@ -1,0 +1,16 @@
+# Optional: Prometheus metrics at /metrics (same login as the web page) and
+# logs to a syslog receiver such as Grafana Alloy feeding Loki.
+# Include it only if you run that stack; set syslog_ip in substitutions.
+
+prometheus:
+
+udp:
+  addresses:
+    - ${syslog_ip}
+
+time:
+  - platform: sntp
+    id: sntp_time
+
+syslog:
+  port: ${syslog_port}

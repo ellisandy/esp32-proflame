@@ -1,0 +1,49 @@
+# Example: Proflame 2 controller on an ESP32-S3 + CC1101.
+# Copy this file, set the substitutions, and create secrets.yaml from
+# secrets.example.yaml. This one is set up for a fireplace with flame and fan
+# only and an intermittent pilot (IPI).
+
+substitutions:
+  name: fireplace
+  friendly_name: Fireplace
+  runtime_limit: 12h
+  pilot_mode: ipi
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.12.0
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [proflame2]
+
+packages:
+  board: !include boards/esp32s3-cc1101.yaml
+  core: !include packages/core.yaml
+  network: !include packages/network.yaml
+  # monitoring: !include packages/monitoring.yaml
+
+proflame2:
+  # Leave serial_number out and use "Pair remote" instead, or put your
+  # remote's values in secrets.yaml.
+  serial_number: !secret proflame_serial
+  ecc_constants:
+    c1: !secret proflame_ecc_c1
+    d1: !secret proflame_ecc_d1
+    c2: !secret proflame_ecc_c2
+    d2: !secret proflame_ecc_d2
+
+  # Fitted features. Delete a block if your fireplace doesn't have it.
+  fan:
+    name: "Fan"
+    icon: "mdi:fan"
+    mode: slider
+  # light:
+  #   name: "Fireplace light"
+  # aux:
+  #   name: "Aux"
+  # secondary_flame:
+  #   name: "Secondary burner"
