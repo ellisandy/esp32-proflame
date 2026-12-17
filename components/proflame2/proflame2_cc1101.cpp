@@ -136,20 +136,33 @@ void ProFlame2Component::setup() {
   // (mirroring the seed value of remembered_secondary_flame_). Light
   // stays 0 (it's the kind of thing you opt into per session), and
   // pilot/aux stay off.
-  this->current_state_ = ProFlame2Command{
-      .pilot_cpi = false,
-      .light_level = 0,
-      .thermostat = false,
-      .power = false,
-      .secondary_flame = true,
-      .fan_level = 6,
-      .aux_power = false,
-      .flame_level = 6};
+  // esp32-proflame: start from the configured defaults (the original
+  // remote's baseline unless the YAML says otherwise), always powered off,
+  // then let safety_setup_() restore the last manual settings from flash and
+  // decide whether a boot OFF is needed (docs/design.md 7.3).
+  this->current_state_ = this->defaults_;
+  this->current_state_.power = false;
+  this->remembered_secondary_flame_ = this->defaults_.secondary_flame;
+  this->safety_setup_();
 
   ESP_LOGCONFIG(TAG, "ProFlame 2 setup complete");
 }
 
 void ProFlame2Component::loop() {
+  this->safety_loop_();
+
+  // esp32-proflame: never transmit with an unconfigured identity (no serial
+  // in YAML and nothing learned). Pairing sets it.
+  if (this->send_pending_ && !this->identity_configured_) {
+    if (!this->identity_warned_) {
+      ESP_LOGE(TAG, "No remote identity configured or learned: not transmitting. "
+                    "Pair with the original remote first.");
+      this->identity_warned_ = true;
+    }
+    this->send_pending_ = false;
+    this->buffer_dirty_ = false;
+  }
+
   if (this->send_pending_) {
     const uint32_t now = millis();
 
@@ -412,72 +425,15 @@ uint8_t ProFlame2Component::calculate_checksum(uint8_t cmd_byte, uint8_t c_const
 }
 
 void ProFlame2Component::build_packet(uint8_t *packet) {
-  memset(packet, 0, 12);
-
-  uint8_t serial1 = (this->serial_number_ >> 16) & 0xFF;
-  uint8_t serial2 = (this->serial_number_ >> 8) & 0xFF;
-  uint8_t serial3 = this->serial_number_ & 0xFF;
-
-  uint8_t cmd1 = (this->current_state_.pilot_cpi ? 0x80 : 0x00) |
-                 ((this->current_state_.light_level & 0x07) << 4) |
-                 (this->current_state_.thermostat ? 0x02 : 0x00) |
-                 (this->current_state_.power ? 0x01 : 0x00);
-
-  uint8_t cmd2 = (this->current_state_.secondary_flame ? 0x80 : 0x00) |
-                 ((this->current_state_.fan_level & 0x07) << 4) |
-                 (this->current_state_.aux_power ? 0x08 : 0x00) |
-                 (this->current_state_.flame_level & 0x07);
-
-  // ECC algorithm:  X = (c ^ (hi<<1) ^ hi ^ (lo<<1)) & 0xF
-  //                 Y = (d ^ hi ^ lo) & 0xF
-  // (c, d) are per-remote/per-fireplace pairing constants — settable via the
-  // proflame2: ecc_constants: YAML block. See README "Pairing your remote"
-  // for how to derive them from rtl_433/OMG captures of your existing remote.
-  uint8_t checksum1 = this->calculate_checksum(cmd1, this->ecc_c1_, this->ecc_d1_);
-  uint8_t checksum2 = this->calculate_checksum(cmd2, this->ecc_c2_, this->ecc_d2_);
-
-  ESP_LOGD(TAG,
-           "CMD summary: serial bytes=%02X %02X %02X cmd1=0x%02X cmd2=0x%02X "
-           "err1=0x%02X err2=0x%02X",
-           serial1, serial2,
-           serial3, cmd1, cmd2, checksum1, checksum2);
-  ESP_LOGD(TAG, "Serial full: 0x%08X", this->serial_number_);
-
-  // Build 7 words, 13 bits each: S(1) + guard(1) + data(8) + pad(1) + parity(1) + end guard(1)
-  // pad bit is 1 only on the first word; parity is over data+pad.
-  uint16_t words[7];
-  auto make_word = [&](uint8_t data, bool pad_bit) -> uint16_t {
-    uint8_t parity =
-        this->calculate_parity(static_cast<uint16_t>(data) | (pad_bit ? 0x100 : 0x000));
-    uint16_t w = 0;
-    w |= (1 << 12);                                // sync 'S'
-    w |= (1 << 11);                                // start guard '1'
-    w |= (static_cast<uint16_t>(data) << 3);       // data bits
-    if (pad_bit) w |= (1 << 2);                    // pad bit
-    w |= (static_cast<uint16_t>(parity) << 1);     // parity bit
-    w |= 0x01;                                     // end guard '1'
-    return w;
-  };
-
-  words[0] = make_word(serial1, true);   // pad=1 on first word
-  words[1] = make_word(serial2, false);
-  words[2] = make_word(serial3, false);
-  words[3] = make_word(cmd1, false);
-  words[4] = make_word(cmd2, false);
-  words[5] = make_word(checksum1, false);
-  words[6] = make_word(checksum2, false);
-
-  int bit_index = 0;
-  for (int w = 0; w < 7; w++) {
-    for (int b = 12; b >= 0; b--) {
-      int byte_index = bit_index / 8;
-      int bit_offset = 7 - (bit_index % 8);
-      if (words[w] & (1 << b)) {
-        packet[byte_index] |= (1 << bit_offset);
-      }
-      bit_index++;
-    }
-  }
+  // esp32-proflame: encoding moved unchanged to proflame2_frame.h so it can be
+  // tested on a computer (tests/host/test_frame.cpp).
+  const ProFlame2Identity id{this->serial_number_, this->ecc_c1_, this->ecc_d1_,
+                             this->ecc_c2_, this->ecc_d2_};
+  uint8_t data[7];
+  frame::payload(id, this->current_state_, data);
+  ESP_LOGD(TAG, "CMD summary: cmd1=0x%02X cmd2=0x%02X err1=0x%02X err2=0x%02X",
+           data[3], data[4], data[5], data[6]);
+  frame::packet_bits(data, packet);
 }
 
 void ProFlame2Component::encode_manchester(uint8_t *input, uint8_t *output,
@@ -780,7 +736,9 @@ void ProFlame2Component::set_power(bool state) {
       if (this->light_state_ != nullptr) {
         this->light_state_->turn_off().set_transition_length(0).perform();
       }
-      this->current_state_.secondary_flame = false;
+      // esp32-proflame: the real remote's OFF frame keeps the secondary
+      // bit (captured OFF has cmd2 unchanged), so leave current_state_ as is
+      // and only show the switch as off.
       if (this->secondary_flame_switch_) {
         this->secondary_flame_switch_->publish_state(false);
       }
@@ -814,6 +772,9 @@ void ProFlame2Component::set_power(bool state) {
       }
     }
     this->queue_send();
+  }
+  if (state) {
+    this->extra_off_sends_ = 0;  // a new ON cancels any pending safety repeats
   }
 }
 
@@ -931,6 +892,8 @@ void ProFlame2Light::write_state(light::LightState *state) {
   }
 
   if (this->parent_->current_state_.light_level != level) {
+    // esp32-proflame: counts as a user command (restarts the runtime clock).
+    this->parent_->note_user_command();
     // Update hardware state directly without recursing into set_light_level()
     // (which would call back into this LightState and loop). Then queue a
     // transmit so the change propagates over RF.
@@ -1054,6 +1017,7 @@ bool ProFlame2Component::load_learned_state_() {
   }
 
   this->serial_number_ = blob.serial & 0x00FFFFFFu;
+  this->identity_configured_ = true;  // esp32-proflame
   this->ecc_c1_ = blob.c1 & 0x0F;
   this->ecc_d1_ = blob.d1 & 0x0F;
   this->ecc_c2_ = blob.c2 & 0x0F;
@@ -1115,26 +1079,32 @@ void ProFlame2HeatSecondaryFlameSwitch::setup() {
 // instead of pulling the full type.
 
 void ProFlame2PowerSwitch::write_state(bool state) {
+  this->parent_->note_user_command();
   this->parent_->set_power(state);
 }
 
 void ProFlame2PilotSwitch::write_state(bool state) {
+  this->parent_->note_user_command();
   this->parent_->set_pilot_mode(state);
 }
 
 void ProFlame2AuxSwitch::write_state(bool state) {
+  this->parent_->note_user_command();
   this->parent_->set_aux_power(state);
 }
 
 void ProFlame2SecondaryFlameSwitch::write_state(bool state) {
+  this->parent_->note_user_command();
   this->parent_->set_secondary_flame(state);
 }
 
 void ProFlame2FlameNumber::control(float value) {
+  this->parent_->note_user_command();
   this->parent_->set_flame_level(static_cast<uint8_t>(value));
 }
 
 void ProFlame2FanNumber::control(float value) {
+  this->parent_->note_user_command();
   this->parent_->set_fan_level(static_cast<uint8_t>(value));
 }
 

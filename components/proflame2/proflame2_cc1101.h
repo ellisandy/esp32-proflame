@@ -12,9 +12,11 @@
 #include "esphome/components/light/light_state.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "esphome/components/sensor/sensor.h"
 #include "esphome/core/preferences.h"
 #include "proflame2_cc1101_regs.h"
 #include "proflame2_decode.h"
+#include "proflame2_frame.h"
 #include <atomic>
 #include <cstdint>
 
@@ -35,18 +37,8 @@ struct ProFlame2RxPulse {
   bool level;
 };
 
-// ProFlame 2 packet structure
-struct ProFlame2Command {
-  bool pilot_cpi;        // 0=IPI, 1=CPI
-  uint8_t light_level;   // 0-6
-  bool thermostat;
-  bool power;
+// ProFlame2Command (the full fireplace state) lives in proflame2_frame.h.
 
-  bool secondary_flame;
-  uint8_t fan_level;     // 0-6
-  bool aux_power;
-  uint8_t flame_level;   // 0-6
-};
 
 // Persistent state written by the on-device learn-mode pairing flow. When a
 // valid blob is present in NVS, its serial + ECC constants override the
@@ -79,7 +71,10 @@ class ProFlame2Component : public Component,
   float get_setup_priority() const override { return setup_priority::HARDWARE; }
 
   // Configuration methods
-  void set_serial_number(uint32_t serial) { this->serial_number_ = serial; }
+  void set_serial_number(uint32_t serial) {
+    this->serial_number_ = serial;
+    this->identity_configured_ = true;
+  }
   void set_gdo0_pin(GPIOPin *pin) { this->gdo0_pin_ = pin; }
 
   // Board-quirk pins for the LilyGo T-Embed CC1101. Optional — generic ESP32 +
@@ -112,6 +107,31 @@ class ProFlame2Component : public Component,
   void set_secondary_flame(bool state);
   void set_thermostat(bool state);
   void queue_send();
+
+  // ======== esp32-proflame additions (proflame2_safety.cpp) =============
+  // Called by every entity bridge (HA, web page). Restarts the runtime clock
+  // while the burner is on; see docs/design.md 7.1.
+  void note_user_command();
+  // Press of the Extend button: same as any user command.
+  void extend_runtime() { this->note_user_command(); }
+  // Send OFF now and twice more, 300 ms apart. Bypasses everything else.
+  void safety_off(const char *reason);
+
+  // Runtime limit in seconds; 0 means no limit. Default 12 h.
+  void set_runtime_limit_s(uint32_t s) { this->runtime_limit_s_ = s; }
+  uint32_t get_runtime_limit_s() const { return this->runtime_limit_s_; }
+  void set_runtime_limit_from_user(float hours);
+  void set_runtime_limit_number(number::Number *n) { this->runtime_limit_number_ = n; }
+  void set_remaining_runtime_sensor(sensor::Sensor *s) { this->remaining_runtime_sensor_ = s; }
+  void set_last_off_reason_sensor(text_sensor::TextSensor *t) { this->last_off_reason_sensor_ = t; }
+  // Values sent for features without an entity (not fitted), and the
+  // starting values for the others. Default: the original remote's baseline.
+  void set_defaults(uint8_t flame, uint8_t fan, uint8_t light, bool secondary,
+                    bool aux, bool pilot_cpi) {
+    this->defaults_ = ProFlame2Command{pilot_cpi, light, false, false,
+                                       secondary, fan, aux, flame};
+  }
+  bool has_identity() const { return this->identity_configured_; }
 
   // Switch components
   void set_power_switch(switch_::Switch *sw) { this->power_switch_ = sw; }
@@ -328,6 +348,37 @@ class ProFlame2Component : public Component,
   // CRC-32/ISO-HDLC. Used by load_learned_state_ (validate) and
   // save_learned_state_ (stamp). Static so it has no `this` dependency.
   static uint32_t crc32_iso_(const uint8_t *data, size_t len);
+
+  // ======== esp32-proflame additions (proflame2_safety.cpp) =============
+  struct PersistedSettings {
+    uint8_t version;
+    uint8_t burner_on;  // last thing we sent was ON
+    uint8_t flame, fan, light;
+    uint8_t secondary, aux, pilot_cpi;
+    uint32_t runtime_limit_s;
+  } __attribute__((packed));
+  static constexpr uint8_t kSettingsVersion = 1;
+  void safety_setup_();
+  void safety_loop_();
+  void save_settings_();
+  void publish_initial_states_();
+  void publish_off_reason_(const char *reason);
+  bool identity_configured_{false};
+  bool identity_warned_{false};
+  uint32_t runtime_limit_s_{12 * 3600};
+  uint32_t last_user_command_ms_{0};
+  bool runtime_warned_{false};
+  uint8_t extra_off_sends_{0};
+  uint32_t next_extra_off_ms_{0};
+  bool boot_off_pending_{false};
+  uint32_t last_remaining_publish_ms_{0};
+  uint32_t last_save_check_ms_{0};
+  ProFlame2Command defaults_{false, 0, false, false, true, 2, false, 6};
+  PersistedSettings saved_{};
+  ESPPreferenceObject pref_settings_;
+  number::Number *runtime_limit_number_{nullptr};
+  sensor::Sensor *remaining_runtime_sensor_{nullptr};
+  text_sensor::TextSensor *last_off_reason_sensor_{nullptr};
 
   // Non-blocking TX state machine
   void start_tx_(const uint8_t *data, size_t len);

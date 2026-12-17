@@ -6,18 +6,22 @@ from esphome.components import (
     number,
     button,
     light,
+    sensor,
     text_sensor,
 )
 from esphome.const import (
     CONF_ID,
     CONF_CS_PIN,
     CONF_OUTPUT_ID,
+    ENTITY_CATEGORY_CONFIG,
     ENTITY_CATEGORY_DIAGNOSTIC,
+    STATE_CLASS_MEASUREMENT,
+    UNIT_MINUTE,
 )
 from esphome import pins
 
 DEPENDENCIES = ["spi"]
-AUTO_LOAD = ["switch", "number", "button", "light", "text_sensor"]
+AUTO_LOAD = ["switch", "number", "button", "light", "sensor", "text_sensor"]
 
 proflame2_ns = cg.esphome_ns.namespace("proflame2")
 ProFlame2Component = proflame2_ns.class_(
@@ -48,6 +52,40 @@ ProFlame2FanNumber = proflame2_ns.class_(
 
 # Light (replaces former ProFlame2LightNumber so HA exposes it as a HomeKit Light)
 ProFlame2Light = proflame2_ns.class_("ProFlame2Light", light.LightOutput)
+
+# esp32-proflame additions
+ProFlame2RuntimeLimitNumber = proflame2_ns.class_(
+    "ProFlame2RuntimeLimitNumber", number.Number, cg.Component
+)
+ProFlame2ExtendButton = proflame2_ns.class_(
+    "ProFlame2ExtendButton", button.Button, cg.Component
+)
+ProFlame2EmergencyOffButton = proflame2_ns.class_(
+    "ProFlame2EmergencyOffButton", button.Button, cg.Component
+)
+CONF_RUNTIME_LIMIT = "runtime_limit"
+CONF_RUNTIME_LIMIT_NUMBER = "runtime_limit_number"
+CONF_REMAINING_RUNTIME = "remaining_runtime"
+CONF_LAST_OFF_REASON = "last_off_reason"
+CONF_EXTEND = "extend"
+CONF_EMERGENCY_OFF = "emergency_off"
+CONF_DEFAULTS = "defaults"
+
+def _runtime_limit(value):
+    if isinstance(value, str) and value.lower() in ("none", "off"):
+        return 0
+    return cv.positive_time_period_seconds(value).total_seconds
+
+DEFAULTS_SCHEMA = cv.Schema(
+    {
+        cv.Optional("flame", default=6): cv.int_range(min=0, max=6),
+        cv.Optional("fan", default=2): cv.int_range(min=0, max=6),
+        cv.Optional("light", default=0): cv.int_range(min=0, max=6),
+        cv.Optional("secondary_flame", default=True): cv.boolean,
+        cv.Optional("aux", default=False): cv.boolean,
+        cv.Optional("pilot", default="ipi"): cv.one_of("ipi", "cpi", lower=True),
+    }
+)
 
 ProFlame2PairButton = proflame2_ns.class_(
     "ProFlame2PairButton", button.Button, cg.Component
@@ -125,7 +163,32 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PWR_EN_PIN): pins.gpio_output_pin_schema,
         cv.Optional(CONF_ANT_SW0_PIN): pins.gpio_output_pin_schema,
         cv.Optional(CONF_ANT_SW1_PIN): pins.gpio_output_pin_schema,
-        cv.Optional(CONF_SERIAL_NUMBER, default=0x12345678): cv.hex_uint32_t,
+        # esp32-proflame: no default identity. Without a serial here or a
+        # learned pairing the component refuses to transmit.
+        cv.Optional(CONF_SERIAL_NUMBER): cv.hex_uint32_t,
+        cv.Optional(CONF_RUNTIME_LIMIT, default="12h"): _runtime_limit,
+        cv.Optional(CONF_DEFAULTS, default={}): DEFAULTS_SCHEMA,
+        cv.Optional(CONF_RUNTIME_LIMIT_NUMBER): number.number_schema(
+            ProFlame2RuntimeLimitNumber,
+            entity_category=ENTITY_CATEGORY_CONFIG,
+            icon="mdi:timer-cog-outline",
+        ),
+        cv.Optional(CONF_REMAINING_RUNTIME): sensor.sensor_schema(
+            unit_of_measurement=UNIT_MINUTE,
+            accuracy_decimals=0,
+            state_class=STATE_CLASS_MEASUREMENT,
+            icon="mdi:timer-sand",
+        ),
+        cv.Optional(CONF_LAST_OFF_REASON): text_sensor.text_sensor_schema(
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            icon="mdi:information-outline",
+        ),
+        cv.Optional(CONF_EXTEND): button.button_schema(
+            ProFlame2ExtendButton, icon="mdi:timer-plus-outline"
+        ),
+        cv.Optional(CONF_EMERGENCY_OFF): button.button_schema(
+            ProFlame2EmergencyOffButton, icon="mdi:fire-off"
+        ),
         cv.Optional(CONF_ECC_CONSTANTS, default=ECC_DEFAULTS): ECC_SCHEMA,
         cv.Optional(CONF_POWER): switch.switch_schema(ProFlame2PowerSwitch),
         cv.Optional(CONF_PILOT): switch.switch_schema(ProFlame2PilotSwitch),
@@ -198,8 +261,35 @@ async def to_code(config):
     await cg.register_component(var, config)
     await spi.register_spi_device(var, config)
     
-    # Set serial number
-    cg.add(var.set_serial_number(config[CONF_SERIAL_NUMBER]))
+    # Set serial number (optional: pairing can supply it instead)
+    # A serial of 0 is the placeholder in secrets.example.yaml: treat it as
+    # "not configured" so nothing is sent until pairing.
+    if config.get(CONF_SERIAL_NUMBER, 0) != 0:
+        cg.add(var.set_serial_number(config[CONF_SERIAL_NUMBER]))
+
+    cg.add(var.set_runtime_limit_s(int(config[CONF_RUNTIME_LIMIT])))
+    d = config[CONF_DEFAULTS]
+    cg.add(
+        var.set_defaults(
+            d["flame"], d["fan"], d["light"], d["secondary_flame"], d["aux"],
+            d["pilot"] == "cpi",
+        )
+    )
+    if CONF_RUNTIME_LIMIT_NUMBER in config:
+        await _add_number(
+            var, config[CONF_RUNTIME_LIMIT_NUMBER], var.set_runtime_limit_number,
+            min_value=0, max_value=24, step=0.5,
+        )
+    if CONF_REMAINING_RUNTIME in config:
+        s = await sensor.new_sensor(config[CONF_REMAINING_RUNTIME])
+        cg.add(var.set_remaining_runtime_sensor(s))
+    if CONF_LAST_OFF_REASON in config:
+        ts = await text_sensor.new_text_sensor(config[CONF_LAST_OFF_REASON])
+        cg.add(var.set_last_off_reason_sensor(ts))
+    if CONF_EXTEND in config:
+        await _add_button(var, config[CONF_EXTEND])
+    if CONF_EMERGENCY_OFF in config:
+        await _add_button(var, config[CONF_EMERGENCY_OFF])
 
     # ECC pairing constants
     ecc = config[CONF_ECC_CONSTANTS]

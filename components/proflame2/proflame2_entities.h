@@ -158,5 +158,36 @@ class ProFlame2PairCancelButton : public button::Button, public Component {
   ProFlame2Component *parent_{nullptr};
 };
 
+// ======== esp32-proflame additions ======================================
+// Runtime limit in hours (0 = no limit). Restored from flash by the parent.
+class ProFlame2RuntimeLimitNumber : public number::Number, public Component {
+ public:
+  void set_parent(ProFlame2Component *parent) { this->parent_ = parent; }
+  void control(float value) override;
+
+ protected:
+  ProFlame2Component *parent_{nullptr};
+};
+
+// Restart the runtime clock (counts as a user command).
+class ProFlame2ExtendButton : public button::Button, public Component {
+ public:
+  void set_parent(ProFlame2Component *parent) { this->parent_ = parent; }
+
+ protected:
+  void press_action() override;
+  ProFlame2Component *parent_{nullptr};
+};
+
+// Send OFF three times, whatever the state.
+class ProFlame2EmergencyOffButton : public button::Button, public Component {
+ public:
+  void set_parent(ProFlame2Component *parent) { this->parent_ = parent; }
+
+ protected:
+  void press_action() override;
+  ProFlame2Component *parent_{nullptr};
+};
+
 }  // namespace proflame2
 }  // namespace esphome

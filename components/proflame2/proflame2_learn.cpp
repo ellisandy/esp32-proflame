@@ -68,6 +68,7 @@ bool ProFlame2Component::learn_confirm() {
   // Apply learned values to the live members so subsequent transmits use them
   // immediately (no reboot required).
   this->serial_number_ = c.serial & 0x00FFFFFFu;
+  this->identity_configured_ = true;  // esp32-proflame
   this->ecc_c1_ = c.c1 & 0x0F;
   this->ecc_d1_ = c.d1 & 0x0F;
   this->ecc_c2_ = c.c2 & 0x0F;
