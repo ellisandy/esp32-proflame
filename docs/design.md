@@ -20,7 +20,7 @@ From the README and the maintainer's own Flipper recordings (kept out of git in 
 
 - 315 MHz OOK, Proflame 2 protocol. Each remote has its own serial; it is configuration, never code (section 9).
 - Every frame carries the **whole state**: power, flame 0–6, fan 0–6, light 0–6, aux, secondary burner, pilot mode (IPI/CPI), thermostat flag. There is **no readback**: the controller only knows what it last sent.
-- Only the captured ON (flame 6, fan 2) and OFF are proven on the fireplace. Every other state is generated and unproven. The cmd2 checksum mapping is provisional.
+- The captured ON (flame 6, fan 2) and OFF work on the fireplace. Jack, 2026-12-17, about the generated Flipper pack: "I was using these files on the flipper and they were all working as expected." So the generated states and the checksum mapping are confirmed in practice; which individual files were tried isn't recorded.
 - Prior art ([phidauex/proflame2-esp](https://github.com/phidauex/proflame2-esp), MIT, an ESPHome external component on ESP-IDF, ESP32-S3 supported): 5 repeats per command, at least 200 ms between commands, an RX path used only for pairing. It does not follow the OEM remote, and its docs tell you to pull the remote's batteries so the two don't fight. Its thermostat is a bang-bang loop on an HA sensor and shuts the burner off if that sensor goes away.
 
 ## 3. Firmware approach: ESPHome vs. our own
@@ -129,13 +129,12 @@ Rules for sending:
   - `S − 0.75 ≤ T < S + h` → flame 2 (lowest the user allows)
   - The flame steps are settings, and the max flame is capped by a "max thermostat flame" setting.
   - Flame changes no more often than every 5 minutes, and only one step band at a time, to avoid hunting and RF chatter.
-- **Fan**: follows a setting (off / fixed level / "auto" that runs the fan only after the burner has been on 10 minutes, so it doesn't blow cold air) **(guess: check what Jack's fan does with a cold firebox)**.
+- **Fan**: the thermostat leaves the fan **where the user set it** (Jack, 2026-12-17).
 - **Light**: untouched by the thermostat.
 
 ### 6.3 Minimum times (protect the igniter and valve)
 
-- Minimum on time: 10 minutes **(guess)**.
-- Minimum off time: 5 minutes **(guess)**.
+- Minimum on time and minimum off time: user settings, default **15 minutes** each (Jack, 2026-12-17).
 - Maximum 6 ignitions per hour **(guess)**; beyond that, hold the burner off and log a warning.
 - These do **not** apply to manual commands or to the safety off; a person can always turn it off at once.
 
@@ -240,6 +239,7 @@ Reading of Jack's ask (guess, confirm): another Proflame 2 owner with an ESP32 a
 - **Fitted features are switches in config.** Fan, light, aux and secondary burner each have `enabled: true/false`. A disabled feature creates no HA entity and is always sent at a **fixed configured value**, defaulting to the original remote's own baseline (secondary 1, light 0, aux 0), so the frames stay as close as possible to what the real remote sends. (Jack's captured ON frame has secondary = 1; forcing 0 would send a frame his remote never sent.)
 - **Jack's install:** flame and fan only; light, aux and secondary hidden (sent as 0, 0 and 1); pilot **IPI** (pilot bit 0, which matches his capture).
 - **Any temperature sensor.** The thermostat takes any ESPHome sensor by `id` (SHT4x, DHT22, BME280, an HA sensor). The SHT40 is the documented default, not a requirement.
+- **Settings live on the device, not in the build** (so one prebuilt firmware fits everyone, 9.5): fitted features, runtime limit, minimum times and the optional log address are config entities in HA and the web page, stored in flash.
 - **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The runtime limit is the owner's choice (Jack, 2026-12-17: "Users should be able to decide"): default 12 hours, any value allowed. Turning it off needs an explicit `runtime_limit: none` and logs a warning at every boot **(my reading of "decide"; confirm)**. Jack's own install keeps 12 hours.
 - **Board profiles.** Pin maps as ESPHome packages: generic ESP32-S3 + CC1101 breakout (Jack's build), plus the LilyGO T-Embed CC1101 that the prior art supports. Classic ESP32 builds should work but are untested.
 - **HA optional.** Everything works from the device's own web page; HA is an extra. Same for monitoring.
@@ -268,10 +268,19 @@ An owner's own install is an example config that pulls these in, with their valu
 - Safety notes: keep the original remote, CO detector, what the 12-hour limit can and can't cover (7.3), "use at your own risk" for a gas appliance.
 - Troubleshooting: no response from the fireplace, the original remote fighting the controller, Wi-Fi drops.
 
-### 9.4 Publishing
+### 9.4 Setup workflow for a new user
+
+Two ways in, one ending:
+
+- **Easy:** wire the parts from the README diagram, open the project's web page in Chrome, plug in by USB and click Install (ESPHome web flasher, prebuilt firmware), then enter Wi-Fi in the browser (Improv).
+- **Custom:** copy the example YAML that pulls our packages from GitHub, add `secrets.yaml`, flash from the ESPHome dashboard or CLI.
+- **Then:** open the device web page or HA (auto-discovered), press **Pair remote** and a few buttons on the original remote; test **Off** first, then **On**; switch off features the fireplace doesn't have; set the runtime limit, minimum times and, if wanted, a log address.
+
+### 9.5 Publishing
 
 - **Licence: MIT** (Jack, 2026-12-17: "MIT is great"). `LICENSE` is committed. The radio code copied from proflame2-esp (also MIT) keeps its original copyright notice.
 - **Captures:** done 2026-12-17, at Jack's request. The captures moved to the git-ignored `private/` and git history was rewritten so no commit contains them; a scan of every object in the repository found no trace of the remote's serial. A bundle of the old history is kept outside the repo as an undo (`~/Development/esp32-proflame-before-history-rewrite.bundle`, still contains the serial; delete it once you're happy). This repo can now be published as is.
+- **When:** public once there is a working build (Jack, 2026-12-17).
 - **Upstream:** the protocol component might be better contributed back to proflame2-esp than forked, with our thermostat, safety timer and packages on top. Open question.
 
 ## 10. Safety
@@ -300,14 +309,14 @@ An owner's own install is an example config that pulls these in, with their valu
 5. ~~**Receiver fail-safe / UPS:**~~ Moot: the fireplace loses power too (7.3).
 6. ~~**Manual change during thermostat mode:**~~ Answered: thermostat switches off (6.5).
 7. ~~**Fireplace features:**~~ Answered: flame and fan only, pilot IPI (9.1).
-8. **Fan in thermostat mode:** off, a fixed level, or start after a delay?
-9. **Min on/off times:** are 10 min on / 5 min off / 6 ignitions per hour acceptable, or does the fireplace manual say anything?
-10. **Setpoint limits:** proposed range 10–28 °C (or °F display?), default 20 °C.
+8. ~~**Fan in thermostat mode:**~~ Answered: stays where the user set it (6.2).
+9. ~~**Min on/off times:**~~ Answered: user setting, default 15 min each (6.3).
+10. ~~**Setpoint limits:**~~ Answered: 60–80 °F (about 16–27 °C).
 11. ~~**Where it lives:**~~ Answered: USB power; placement is the owner's call, documented (9.3).
-12. **Logs into Loki:** send device logs to Loki, or keep metrics via HA only for now?
-13. **Repo:** when do you want it on GitHub, and public from the start or private first?
+12. ~~**Logs into Loki:**~~ Answered: yes, optional per user (8.1).
+13. ~~**Repo:**~~ Answered: public once something works (9.5).
 14. **"Usable by anyone":** is the reading in 9 right (any Proflame 2 owner, via README and config), or did you mean something narrower, such as anyone in your household using it easily?
-15. ~~**Publishing:**~~ Answered 2026-12-17: MIT, history rewritten to remove the remote ID (9.4).
+15. ~~**Publishing:**~~ Answered 2026-12-17: MIT, history rewritten to remove the remote ID (9.5).
 16. **Upstream:** the "radio code" is proflame2-esp's code that builds and sends the 7-byte Proflame frame over the CC1101. Copy it into this repo (proposed, so their changes can't change what we transmit), or send our improvements back to them as well?
 17. ~~**Hard cap:**~~ Answered 2026-12-17: owners decide; default 12 hours (9.1). Confirm that "decide" includes turning it off.
 18. **OTA during a burn:** OK that an update or restart while the fire is on turns it off (7.3)?
