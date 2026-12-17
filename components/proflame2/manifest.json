@@ -2,7 +2,7 @@
   "domain": "proflame2",
   "name": "ProFlame 2 Fireplace Control",
   "documentation": "https://github.com/dangerouslaser/proflame2-esp",
-  "dependencies": ["spi","switch","number","light","fan", "button","binary_sensor"],
+  "dependencies": ["spi","switch","number","light","button","text_sensor"],
   "codeowners": ["@dangerouslaser","@marksieczkowski","@j2deen"],
   "requirements": [],
   "version": "4.0.0",

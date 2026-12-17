@@ -6,26 +6,18 @@ from esphome.components import (
     number,
     button,
     light,
-    climate,
-    sensor,
-    binary_sensor,
-    display,
-    font,
     text_sensor,
-    select,
-    time as time_,
 )
 from esphome.const import (
     CONF_ID,
     CONF_CS_PIN,
     CONF_OUTPUT_ID,
-    CONF_SENSOR,
     ENTITY_CATEGORY_DIAGNOSTIC,
 )
 from esphome import pins
 
-DEPENDENCIES = ["spi", "switch", "number", "button", "light", "fan", "climate", "sensor"]
-AUTO_LOAD = ["switch", "number", "button", "light", "fan", "climate", "sensor", "binary_sensor", "text_sensor"]
+DEPENDENCIES = ["spi"]
+AUTO_LOAD = ["switch", "number", "button", "light", "text_sensor"]
 
 proflame2_ns = cg.esphome_ns.namespace("proflame2")
 ProFlame2Component = proflame2_ns.class_(
@@ -54,27 +46,8 @@ ProFlame2FanNumber = proflame2_ns.class_(
     "ProFlame2FanNumber", number.Number, cg.Component
 )
 
-# Persistent config entities consumed by the climate when it auto-activates the
-# burner: heat flame level, heat fan level, and whether secondary flame should
-# come on while heating. Pure config — no parent callback required.
-ProFlame2ConfigNumber = proflame2_ns.class_(
-    "ProFlame2ConfigNumber", number.Number, cg.Component
-)
-ProFlame2HeatSecondaryFlameSwitch = proflame2_ns.class_(
-    "ProFlame2HeatSecondaryFlameSwitch", switch.Switch, cg.Component
-)
-
 # Light (replaces former ProFlame2LightNumber so HA exposes it as a HomeKit Light)
 ProFlame2Light = proflame2_ns.class_("ProFlame2Light", light.LightOutput)
-
-# Climate (HEAT/OFF thermostat over a HA-provided room temperature sensor)
-ProFlame2Climate = proflame2_ns.class_(
-    "ProFlame2Climate", climate.Climate, cg.Component
-)
-
-# Standalone physical UI (display + encoder) — only meaningful on hardware
-# with a screen and rotary encoder, e.g. the LilyGo T-Embed CC1101.
-ProFlame2UI = proflame2_ns.class_("ProFlame2UI", cg.Component)
 
 ProFlame2PairButton = proflame2_ns.class_(
     "ProFlame2PairButton", button.Button, cg.Component
@@ -103,12 +76,6 @@ CONF_LIGHT = "light"
 CONF_PAIR = "pair"
 CONF_PAIR_CONFIRM = "pair_confirm"
 CONF_PAIR_CANCEL = "pair_cancel"
-CONF_CLIMATE = "climate"
-CONF_HYSTERESIS = "hysteresis"
-CONF_HEAT_FLAME_LEVEL = "heat_flame_level"
-CONF_HEAT_FAN_LEVEL = "heat_fan_level"
-CONF_HEAT_LIGHT_LEVEL = "heat_light_level"
-CONF_HEAT_SECONDARY_FLAME = "heat_secondary_flame"
 CONF_ECC_CONSTANTS = "ecc_constants"
 CONF_ECC_C1 = "c1"
 CONF_ECC_D1 = "d1"
@@ -121,25 +88,6 @@ CONF_ECC_D2 = "d2"
 CONF_SERIAL_NUMBER_SENSOR = "serial_number_sensor"
 CONF_ECC_CONSTANTS_SENSOR = "ecc_constants_sensor"
 CONF_PAIRING_SOURCE_SENSOR = "pairing_source_sensor"
-
-CONF_UI = "ui"
-CONF_DISPLAY = "display"
-CONF_ENCODER = "encoder"
-CONF_ENCODER_BUTTON = "encoder_button"
-CONF_PAIR_BUTTON = "pair_button"
-CONF_STATUS_SENSOR = "status_sensor"
-CONF_BATTERY_SENSOR = "battery_sensor"
-CONF_BACKLIGHT = "backlight"
-CONF_LEDS_SWITCH = "leds_switch"
-CONF_BATTERY_BAR_SWITCH = "battery_bar_switch"
-CONF_CLOCK_ON_IDLE_SWITCH = "clock_on_idle_switch"
-CONF_ENCODER_INVERT_SWITCH = "encoder_invert_switch"
-CONF_BACKLIGHT_TIMEOUT_SELECT = "backlight_timeout_select"
-CONF_TIME = "time"
-CONF_FONTS = "fonts"
-CONF_FONT_SMALL = "small"
-CONF_FONT_MEDIUM = "medium"
-CONF_FONT_LARGE = "large"
 
 # Defaults match the dangerouslaser pairing (serial 0x320A02). Other
 # fireplaces will need different values — see README "Pairing your remote".
@@ -169,45 +117,6 @@ ECC_SCHEMA = cv.Schema(
 
 LIGHT_SCHEMA = light.light_schema(ProFlame2Light, light.LightType.BRIGHTNESS_ONLY)
 
-CLIMATE_SCHEMA = climate.climate_schema(ProFlame2Climate).extend(
-    {
-        cv.Required(CONF_SENSOR): cv.use_id(sensor.Sensor),
-        cv.Optional(CONF_HYSTERESIS, default="0.5°C"): cv.temperature,
-    }
-)
-
-# Optional sub-component: a standalone physical UI driving an LCD + rotary
-# encoder. Wired up via existing display / sensor / binary_sensor / font
-# components; this schema just glues IDs together. Only meaningful on hardware
-# like the LilyGo T-Embed CC1101.
-UI_FONTS_SCHEMA = cv.Schema(
-    {
-        cv.Required(CONF_FONT_SMALL): cv.use_id(font.Font),
-        cv.Required(CONF_FONT_MEDIUM): cv.use_id(font.Font),
-        cv.Required(CONF_FONT_LARGE): cv.use_id(font.Font),
-    }
-)
-
-UI_SCHEMA = cv.Schema(
-    {
-        cv.GenerateID(): cv.declare_id(ProFlame2UI),
-        cv.Required(CONF_DISPLAY): cv.use_id(display.Display),
-        cv.Required(CONF_ENCODER): cv.use_id(sensor.Sensor),
-        cv.Required(CONF_ENCODER_BUTTON): cv.use_id(binary_sensor.BinarySensor),
-        cv.Optional(CONF_PAIR_BUTTON): cv.use_id(binary_sensor.BinarySensor),
-        cv.Optional(CONF_STATUS_SENSOR): cv.use_id(binary_sensor.BinarySensor),
-        cv.Optional(CONF_BATTERY_SENSOR): cv.use_id(sensor.Sensor),
-        cv.Optional(CONF_BACKLIGHT): cv.use_id(light.LightState),
-        cv.Optional(CONF_LEDS_SWITCH): cv.use_id(switch.Switch),
-        cv.Optional(CONF_BATTERY_BAR_SWITCH): cv.use_id(switch.Switch),
-        cv.Optional(CONF_CLOCK_ON_IDLE_SWITCH): cv.use_id(switch.Switch),
-        cv.Optional(CONF_ENCODER_INVERT_SWITCH): cv.use_id(switch.Switch),
-        cv.Optional(CONF_BACKLIGHT_TIMEOUT_SELECT): cv.use_id(select.Select),
-        cv.Optional(CONF_TIME): cv.use_id(time_.RealTimeClock),
-        cv.Required(CONF_FONTS): UI_FONTS_SCHEMA,
-    }
-)
-
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(ProFlame2Component),
@@ -230,14 +139,6 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_PAIR): button.button_schema(ProFlame2PairButton),
         cv.Optional(CONF_PAIR_CONFIRM): button.button_schema(ProFlame2PairConfirmButton),
         cv.Optional(CONF_PAIR_CANCEL): button.button_schema(ProFlame2PairCancelButton),
-        cv.Optional(CONF_HEAT_FLAME_LEVEL): number.number_schema(ProFlame2ConfigNumber),
-        cv.Optional(CONF_HEAT_FAN_LEVEL): number.number_schema(ProFlame2ConfigNumber),
-        cv.Optional(CONF_HEAT_LIGHT_LEVEL): number.number_schema(ProFlame2ConfigNumber),
-        cv.Optional(CONF_HEAT_SECONDARY_FLAME): switch.switch_schema(
-            ProFlame2HeatSecondaryFlameSwitch
-        ),
-        cv.Optional(CONF_CLIMATE): CLIMATE_SCHEMA,
-        cv.Optional(CONF_UI): UI_SCHEMA,
         cv.Optional(CONF_SERIAL_NUMBER_SENSOR): text_sensor.text_sensor_schema(
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             icon="mdi:identifier",
@@ -391,110 +292,3 @@ async def to_code(config):
     if CONF_PAIRING_SOURCE_SENSOR in config:
         ts = await text_sensor.new_text_sensor(config[CONF_PAIRING_SOURCE_SENSOR])
         cg.add(var.set_pairing_source_sensor(ts))
-
-    # Heat-mode config entities (consumed by the climate). Registered before
-    # the climate so we can hand the references in at climate construction.
-    heat_flame_num = None
-    if CONF_HEAT_FLAME_LEVEL in config:
-        heat_flame_num = await _add_number(
-            var, config[CONF_HEAT_FLAME_LEVEL], parent_setter=None,
-            min_value=1, max_value=6, step=1, default=6.0,
-        )
-
-    heat_fan_num = None
-    if CONF_HEAT_FAN_LEVEL in config:
-        heat_fan_num = await _add_number(
-            var, config[CONF_HEAT_FAN_LEVEL], parent_setter=None,
-            min_value=0, max_value=6, step=1, default=0.0,
-        )
-
-    heat_light_num = None
-    if CONF_HEAT_LIGHT_LEVEL in config:
-        heat_light_num = await _add_number(
-            var, config[CONF_HEAT_LIGHT_LEVEL], parent_setter=None,
-            min_value=0, max_value=6, step=1, default=0.0,
-        )
-
-    # Config-only switch — no parent-back-reference and no parent setter.
-    # Stashed for the climate to pick up below.
-    heat_secondary_sw = None
-    if CONF_HEAT_SECONDARY_FLAME in config:
-        conf = config[CONF_HEAT_SECONDARY_FLAME]
-        sw = cg.new_Pvariable(conf[CONF_ID])
-        await cg.register_component(sw, conf)
-        await switch.register_switch(sw, conf)
-        heat_secondary_sw = sw
-
-    # Configure climate (thermostat layered on top of the parent)
-    if CONF_CLIMATE in config:
-        conf = config[CONF_CLIMATE]
-        clim = cg.new_Pvariable(conf[CONF_ID])
-        await cg.register_component(clim, conf)
-        await climate.register_climate(clim, conf)
-        cg.add(clim.set_parent(var))
-        sens = await cg.get_variable(conf[CONF_SENSOR])
-        cg.add(clim.set_sensor(sens))
-        cg.add(clim.set_hysteresis(conf[CONF_HYSTERESIS]))
-        if heat_flame_num is not None:
-            cg.add(clim.set_heat_flame_level(heat_flame_num))
-        if heat_fan_num is not None:
-            cg.add(clim.set_heat_fan_level(heat_fan_num))
-        if heat_light_num is not None:
-            cg.add(clim.set_heat_light_level(heat_light_num))
-        if heat_secondary_sw is not None:
-            cg.add(clim.set_heat_secondary_flame(heat_secondary_sw))
-        cg.add(var.set_climate(clim))
-
-    # Optional standalone UI sub-component (LCD + rotary encoder + button).
-    # Wired against pre-declared display / sensor / binary_sensor / font IDs;
-    # the actual rendering happens via the display lambda calling
-    # id(<ui_id>)->draw(it).
-    if CONF_UI in config:
-        conf = config[CONF_UI]
-        ui = cg.new_Pvariable(conf[CONF_ID])
-        await cg.register_component(ui, conf)
-        cg.add(ui.set_parent(var))
-        # CONF_DISPLAY is validated at config time (cv.use_id) but not bound to
-        # the C++ component — rendering happens via the display lambda calling
-        # id(<ui_id>)->draw(it), which already has the display reference.
-        enc = await cg.get_variable(conf[CONF_ENCODER])
-        cg.add(ui.set_encoder(enc))
-        btn = await cg.get_variable(conf[CONF_ENCODER_BUTTON])
-        cg.add(ui.set_encoder_button(btn))
-        if CONF_PAIR_BUTTON in conf:
-            pair_btn = await cg.get_variable(conf[CONF_PAIR_BUTTON])
-            cg.add(ui.set_pair_button(pair_btn))
-        if CONF_STATUS_SENSOR in conf:
-            status = await cg.get_variable(conf[CONF_STATUS_SENSOR])
-            cg.add(ui.set_status_sensor(status))
-        if CONF_BATTERY_SENSOR in conf:
-            battery = await cg.get_variable(conf[CONF_BATTERY_SENSOR])
-            cg.add(ui.set_battery_sensor(battery))
-        if CONF_BACKLIGHT in conf:
-            backlight = await cg.get_variable(conf[CONF_BACKLIGHT])
-            cg.add(ui.set_backlight(backlight))
-        if CONF_LEDS_SWITCH in conf:
-            leds_sw = await cg.get_variable(conf[CONF_LEDS_SWITCH])
-            cg.add(ui.set_leds_switch(leds_sw))
-        if CONF_BATTERY_BAR_SWITCH in conf:
-            bb_sw = await cg.get_variable(conf[CONF_BATTERY_BAR_SWITCH])
-            cg.add(ui.set_battery_bar_switch(bb_sw))
-        if CONF_CLOCK_ON_IDLE_SWITCH in conf:
-            cli_sw = await cg.get_variable(conf[CONF_CLOCK_ON_IDLE_SWITCH])
-            cg.add(ui.set_clock_on_idle_switch(cli_sw))
-        if CONF_ENCODER_INVERT_SWITCH in conf:
-            ei_sw = await cg.get_variable(conf[CONF_ENCODER_INVERT_SWITCH])
-            cg.add(ui.set_encoder_invert_switch(ei_sw))
-        if CONF_BACKLIGHT_TIMEOUT_SELECT in conf:
-            bt_sel = await cg.get_variable(conf[CONF_BACKLIGHT_TIMEOUT_SELECT])
-            cg.add(ui.set_backlight_timeout_select(bt_sel))
-        if CONF_TIME in conf:
-            t = await cg.get_variable(conf[CONF_TIME])
-            cg.add(ui.set_time(t))
-        fonts = conf[CONF_FONTS]
-        font_small = await cg.get_variable(fonts[CONF_FONT_SMALL])
-        font_medium = await cg.get_variable(fonts[CONF_FONT_MEDIUM])
-        font_large = await cg.get_variable(fonts[CONF_FONT_LARGE])
-        cg.add(ui.set_font_small(font_small))
-        cg.add(ui.set_font_medium(font_medium))
-        cg.add(ui.set_font_large(font_large))
