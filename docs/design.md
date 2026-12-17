@@ -11,7 +11,8 @@ Replace the Proflame 2 remote (broken screen) with a Wi-Fi controller that:
 - gives full manual control of every function the remote has;
 - runs a thermostat **on the ESP32 itself**, so it keeps working when Home Assistant or the network is down;
 - never lets the burner run longer than 12 hours without a new request, even across a power cut;
-- reports metrics, logs and health into the existing home monitoring stack.
+- reports metrics, logs and health into the existing home monitoring stack;
+- is **usable by any Proflame 2 owner**, not only on Jack's fireplace and network (Jack, 2026-12-17: "mostly usable by anyone"). See section 9.
 
 ## 2. What we know about the fireplace
 
@@ -229,7 +230,48 @@ Events that should be easy to find, each a single log line: every TX (full state
 
 **MQTT:** not needed. The ESPHome native API covers HA.
 
-## 9. Safety
+## 9. Usable by anyone
+
+Reading of Jack's ask (guess, confirm): another Proflame 2 owner with an ESP32 and a CC1101 should be able to follow the README and get a working controller without editing code. Jack's own setup is just one configuration of it.
+
+### 9.1 Generic core, personal configuration
+
+- **No remote identity in code.** The serial and checksum constants are configuration (ESPHome `substitutions` in a git-ignored file), or **learned** with a pairing button: hold the original remote's button, the CC1101 hears it, and the device stores the serial and constants in flash. Prior art already has this flow; we keep it. A fireplace without a working remote can use a generated identity and the receiver's own learn button **(guess: check the Proflame 2 receiver's pairing procedure)**.
+- **Fitted features are switches in config.** Fan, light, aux and secondary burner each have `enabled: true/false`; disabled features create no HA entity and are always sent as 0/off.
+- **Any temperature sensor.** The thermostat takes any ESPHome sensor by `id` (SHT4x, DHT22, BME280, an HA sensor). The SHT40 is the documented default, not a requirement.
+- **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The maximum runtime is configurable **down** from 12 hours but never above it **(proposed: hard cap of 12 h in code)**.
+- **Board profiles.** Pin maps as ESPHome packages: generic ESP32-S3 + CC1101 breakout (Jack's build), plus the LilyGO T-Embed CC1101 that the prior art supports. Classic ESP32 builds should work but are untested.
+- **HA optional.** Everything works from the device's own web page; HA is an extra. Same for monitoring.
+
+### 9.2 Optional packages
+
+Shipped as ESPHome `packages:` so a user includes only what they want:
+
+| Package | What it adds |
+|---|---|
+| `core` (required) | radio, manual controls, 12-hour limit, power-loss resume, web UI |
+| `thermostat` | climate entity and loop (section 6) |
+| `homeassistant` | HA API, HA sensor input, HA notifications |
+| `monitoring` | Prometheus `/metrics` and syslog, with the endpoint as a substitution |
+| `board-*` | pin maps |
+
+An owner's own install is an example config that pulls these in, with their values in a git-ignored secrets file. Nothing about any one home (hosts, addresses, dashboards) goes in the core or the packages.
+
+### 9.3 Documentation for a newcomer
+
+- Getting started: parts list (with the SHT40), wiring diagram, flashing from the ESPHome dashboard or CLI.
+- Pairing with your own remote, and what to do without one.
+- First test: **OFF first**, with the original remote at hand, then ON, then one setting at a time.
+- Safety notes: keep the original remote, CO detector, what the 12-hour limit can and can't cover (7.3), "use at your own risk" for a gas appliance.
+- Troubleshooting: no response from the fireplace, the original remote fighting the controller, Wi-Fi drops.
+
+### 9.4 Publishing
+
+- **Licence:** the radio code is from MIT-licensed prior art, so MIT for the whole repo is the simple choice, keeping the original copyright notice.
+- **Captures:** `captures/` holds Jack's remote serial, which `AGENTS.md` treats as private. Before anything goes public, the captures move to a private place (or are kept in a private repo) and the public history must not contain them. The simplest path is a new public repo started from a clean tree, with this local repo kept private.
+- **Upstream:** the protocol component might be better contributed back to proflame2-esp than forked, with our thermostat, safety timer and packages on top. Open question.
+
+## 10. Safety
 
 - Keep the OEM remote with batteries in the house as a manual fallback.
 - CO detector near the fireplace (Jack likely has one; confirm).
@@ -237,7 +279,7 @@ Events that should be easy to find, each a single log line: every TX (full state
 - No firmware path may block a manual OFF: OFF bypasses min-on time, coalescing and thermostat rules.
 - The watchdog stays on; a crash loop drops into ESPHome safe mode, which sends nothing.
 
-## 10. Build order
+## 11. Build order
 
 1. Bench: ESP32-S3 + CC1101, ESPHome with the vendored protocol code, transmit capture-matched OFF and ON, confirm on the fireplace.
 2. Verify generated states one at a time (flame 3 / fan 4, then light, aux, secondary). Record each result in the repo.
@@ -246,7 +288,7 @@ Events that should be easy to find, each a single log line: every TX (full state
 5. 12-hour timer and power-loss resume, tested by pulling power mid-session.
 6. Thermostat with the local sensor, then HA sensor and fallback.
 
-## 11. Open questions for Jack
+## 12. Open questions for Jack
 
 1. ~~**Sensor:**~~ Answered 2026-12-17: DHT11 in the shop, buy an SHT40. Which breakout (Adafruit, SparkFun or a generic one) is up to you; any I²C SHT40 works.
 2. **HA sensor:** do you want the HomePod mini in HA as a secondary input (HomePod Sensor Link, see 4.2), or should we go local only for now (proposed)?
@@ -261,3 +303,7 @@ Events that should be easy to find, each a single log line: every TX (full state
 11. **Where it lives:** where will the ESP32 and sensor be mounted, and is there 5 V power there?
 12. **Logs into Loki:** send device logs to Loki, or keep metrics via HA only for now?
 13. **Repo:** stay local-only for now, or create a private GitHub repo later?
+14. **"Usable by anyone":** is the reading in 9 right (any Proflame 2 owner, via README and config), or did you mean something narrower, such as anyone in your household using it easily?
+15. **Publishing:** do you want this public on GitHub eventually? If so, OK with MIT, and with a fresh public repo that leaves the captures out of its history?
+16. **Upstream:** contribute the radio part back to proflame2-esp, or keep our own copy?
+17. **Hard cap:** OK that no config can raise the runtime limit above 12 hours?
