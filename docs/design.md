@@ -9,7 +9,7 @@ Items marked **(guess)** are assumptions that need checking on the hardware or w
 Replace the Proflame 2 remote (broken screen) with a Wi-Fi controller that:
 
 - gives full manual control of every function the remote has;
-- runs a thermostat **on the ESP32 itself**, so it keeps working when Home Assistant or the network is down;
+- runs a thermostat **on the ESP32 itself** when a temperature sensor is fitted (manual mode only without one), so it keeps working when Home Assistant or the network is down;
 - never lets the burner run longer than a set limit (default 12 hours, chosen by each owner) without a new request, even across a power cut;
 - reports metrics, logs and health into the existing home monitoring stack;
 - is **usable by any Proflame 2 owner**, not only on Jack's fireplace and network (Jack, 2026-12-17: "mostly usable by anyone"). See section 9.
@@ -40,13 +40,13 @@ From the README and the maintainer's own Flipper recordings (kept out of git in 
 **Recommendation: ESPHome, with the RF driver, safety timer and thermostat in one C++ external component that lives in this repo.**
 
 - Almost everything that isn't fireplace-specific (OTA, HA API, metrics, syslog, web UI, Wi-Fi recovery) comes free and is well tested.
-- The safety-critical parts (12-hour limit, min on/off, sensor fallback, power-loss resume) stay in our own code in one place, not spread across YAML lambdas, and not in Home Assistant.
+- The safety-critical parts (12-hour limit, min on/off, sensor fallback, boot-off rule) stay in our own code in one place, not spread across YAML lambdas, and not in Home Assistant.
 - We vendor the prior-art protocol code (MIT, keep its licence notice) instead of pointing at someone else's `@main`, so an upstream change can't change what we transmit.
 - Pin the ESPHome version in the repo and upgrade deliberately.
 
 Own firmware becomes the better choice only if ESPHome's component model gets in the way of the RX/TX timing (CC1101 ISR) **(guess: unlikely, since the prior art already does both on ESP-IDF)**. We can revisit after the first bench build.
 
-**Required ESPHome settings for "works without HA":** both [`api:`](https://esphome.io/components/api.html) and [`wifi:`](https://esphome.io/components/wifi/) default to `reboot_timeout: 15min`, so an HA or Wi-Fi outage would reboot the controller every 15 minutes, run the power-loss path each time and fire the reboot alert. The build sets `api: reboot_timeout: 0s`. For Wi-Fi we keep a long timeout (proposed 60 min) rather than 0, so a wedged network stack still recovers; the reboot then resumes safely from flash (section 7.3).
+**Required ESPHome settings for "works without HA":** both [`api:`](https://esphome.io/components/api.html) and [`wifi:`](https://esphome.io/components/wifi/) default to `reboot_timeout: 15min`, so an HA or Wi-Fi outage would reboot the controller every 15 minutes, turn the fire off each time (7.3) and fire the reboot alert. The build sets `api: reboot_timeout: 0s`. For Wi-Fi we keep a long timeout (proposed 60 min) rather than 0, so a wedged network stack still recovers; the reboot then comes up off (section 7.3).
 
 We would **not** use ESPHome's stock `thermostat:` climate: it only switches heat on/off, so flame modulation and our safety rules would end up in lambdas. A custom climate entity in our component is cleaner.
 
@@ -148,45 +148,45 @@ Rules for sending:
 ### 6.5 Manual use while in thermostat mode
 
 - A manual on/off or flame change from HA, the web UI or the OEM remote **switches the thermostat to OFF** (manual wins). This is the simplest rule to reason about.
-- Alternative, if Jack prefers: a manual change holds for 2 hours, then the thermostat takes over again. Open question.
+- Confirmed by Jack, 2026-12-17.
 
 ### 6.6 The fireplace's own thermostat flag
 
 The protocol has a thermostat flag, used by the OEM remote's own thermostat mode. We **leave it at 0**: our loop decides on and off itself. **(guess: confirm the receiver doesn't do anything different with the flag set.)**
 
-## 7. 12-hour maximum runtime and power loss
+## 7. Runtime limit and power loss
 
-### 7.1 Rule
+### 7.1 Rule (Jack, 2026-12-17)
 
-- The burner may run at most the **runtime limit** (default **12 hours**; each owner sets it, section 9.1) since the last explicit "on" or "extend" from a person (HA, web UI, OEM remote). Thermostat cycles do **not** reset the clock; only a person does. **(Interpretation: open question below.)**
-- At 12 h the controller sends OFF (repeated 3 times, 300 ms apart), puts the thermostat in OFF, logs it, and raises an HA notification. A warning goes out 15 minutes before.
+- The burner may run at most the **runtime limit** (default **12 hours**; each owner sets it, section 9.1) since the **last command from a person** other than OFF: turning it on, changing the flame or fan, or pressing Extend. Jack's example: on at low, later moved to high, so the clock counts from the move to high.
+- Changes the thermostat makes itself do **not** restart the clock.
+- The device can't tell an HA automation from a person, so every command arriving from HA, the web page or the OEM remote counts as a person.
+- When the limit is reached the controller sends OFF (repeated 3 times, 300 ms apart), puts the thermostat in OFF, logs it, and raises an HA notification. A warning goes out 15 minutes before.
 
 ### 7.2 What is persisted
 
-A small record in flash (ESPHome `preferences`, which is NVS: a key-value store with wear levelling; Jack's "static file" in practice). Fields:
+A small record in flash (ESPHome `preferences`, which is NVS: a key-value store with wear levelling; the "static file" in practice):
 
-- `burner_requested` (bool), last full state sent, thermostat mode and setpoint;
-- `session_started_at` (Unix time from SNTP, if known);
-- `runtime_used_s` (seconds the burner has been on in this session).
+- the last manual settings (flame, fan, light), so turning on brings back what was used last;
+- the thermostat setpoint and mode preference, and the runtime-limit setting;
+- `burner_on` (bool): whether the controller last sent ON. Used only at boot (7.3).
 
-Writes: on every state change, and every 5 minutes while the burner is on. That is at most about 12 writes an hour; NVS on a 16 MB chip will last decades at that rate.
+Writes happen on changes only, a few per session. NVS will last far longer than the device at that rate.
 
-### 7.3 Power loss behaviour
+### 7.3 Boot: always come up off (Jack, 2026-12-17)
 
-A power cut to the ESP32 does not necessarily stop the fireplace. **(guess: Proflame 2 receivers usually have battery backup, so the burner may keep burning while the controller is dark.)** So on boot:
+Jack's reasoning: in a power cut the controller and the fireplace both lose power, so there is nothing to enforce while they're dark. When power comes back the controller reports online to Home Assistant, publishes OFF, and **never turns the burner on by itself at boot**.
 
-1. Read the record. If the burner was not requested, send nothing and start idle.
-2. If it was requested:
-   - When SNTP time is available (wait up to 60 s after Wi-Fi), compute `elapsed = now − session_started_at`. If `elapsed ≥ 12 h`, send OFF. Otherwise resume with the remaining time and re-send the stored full state.
-   - If there is no time after 60 s (Wi-Fi or internet down), we can't know how long we were dark, so we **send OFF** **(safest default; open question)**.
-3. Any boot that wasn't a clean OTA restart logs the reboot reason and raises an alert.
+The ESP32 can also restart **on its own** while the fireplace stays powered and possibly lit: a crash, the watchdog, an OTA update, or the USB cable being unplugged. To make "come up off" true in that case too:
 
-**What this cannot cover:** while the ESP32 has no power, nothing enforces the 12-hour limit. The fireplace keeps whatever state it was last sent until the controller comes back. Options:
+1. On boot, read `burner_on`.
+2. If it says the burner was on, **send OFF once** (3 repeats), log "restarted while burner on, sent OFF", and raise an alert.
+3. Otherwise send nothing.
+4. Clear `burner_on`, publish OFF to HA, start idle.
 
-- a small UPS or USB power bank on the controller's 5 V supply, so it keeps running through short outages;
-- a fail-safe timeout in the Proflame receiver itself, if it has one **(not a claim: check the receiver's manual; open question)**.
+Known behaviour: an OTA update during a burn turns the fire off. That's the price of never leaving the burner running without a controller watching it. **(Bench question: confirm Jack is fine with that, or allow an opt-in "OTA keeps the fire on" setting later.)**
 
-A DS3231 battery-backed RTC module (about $5) would make this exact without network time. Optional, open question.
+This replaces the earlier resume-after-power-loss design (SNTP wait, resume with remaining time, optional DS3231 RTC), which is no longer needed.
 
 ## 8. Monitoring and logging
 
@@ -237,12 +237,13 @@ Reading of Jack's ask (guess, confirm): another Proflame 2 owner with an ESP32 a
 ### 9.1 Generic core, personal configuration
 
 - **No remote identity in code.** The serial and checksum constants are configuration (ESPHome `substitutions` in a git-ignored file), or **learned** with a pairing button: hold the original remote's button, the CC1101 hears it, and the device stores the serial and constants in flash. Prior art already has this flow; we keep it. A fireplace without a working remote can use a generated identity and the receiver's own learn button **(guess: check the Proflame 2 receiver's pairing procedure)**.
-- **Fitted features are switches in config.** Fan, light, aux and secondary burner each have `enabled: true/false`; disabled features create no HA entity and are always sent as 0/off.
+- **Fitted features are switches in config.** Fan, light, aux and secondary burner each have `enabled: true/false`. A disabled feature creates no HA entity and is always sent at a **fixed configured value**, defaulting to the original remote's own baseline (secondary 1, light 0, aux 0), so the frames stay as close as possible to what the real remote sends. (Jack's captured ON frame has secondary = 1; forcing 0 would send a frame his remote never sent.)
+- **Jack's install:** flame and fan only; light, aux and secondary hidden (sent as 0, 0 and 1); pilot **IPI** (pilot bit 0, which matches his capture).
 - **Any temperature sensor.** The thermostat takes any ESPHome sensor by `id` (SHT4x, DHT22, BME280, an HA sensor). The SHT40 is the documented default, not a requirement.
 - **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The runtime limit is the owner's choice (Jack, 2026-12-17: "Users should be able to decide"): default 12 hours, any value allowed. Turning it off needs an explicit `runtime_limit: none` and logs a warning at every boot **(my reading of "decide"; confirm)**. Jack's own install keeps 12 hours.
 - **Board profiles.** Pin maps as ESPHome packages: generic ESP32-S3 + CC1101 breakout (Jack's build), plus the LilyGO T-Embed CC1101 that the prior art supports. Classic ESP32 builds should work but are untested.
 - **HA optional.** Everything works from the device's own web page; HA is an extra. Same for monitoring.
-- **Temperature sensor optional** (Jack, 2026-12-17). With no sensor configured the device runs in **manual mode only**: no climate entity, no thermostat settings, everything else (controls, runtime limit, power-loss resume, monitoring) unchanged. Adding a sensor later and the `thermostat` package turns thermostat mode on.
+- **Temperature sensor optional** (Jack, 2026-12-17). With no sensor configured the device runs in **manual mode only**: no climate entity, no thermostat settings, everything else (controls, runtime limit, boot-off rule, monitoring) unchanged. Adding a sensor later and the `thermostat` package turns thermostat mode on.
 
 ### 9.2 Optional packages
 
@@ -250,7 +251,7 @@ Shipped as ESPHome `packages:` so a user includes only what they want:
 
 | Package | What it adds |
 |---|---|
-| `core` (required) | radio, manual controls, 12-hour limit, power-loss resume, web UI |
+| `core` (required) | radio, manual controls, runtime limit, boot-off rule, web UI |
 | `thermostat` | climate entity and loop (section 6); needs a temperature sensor. Leave it out for manual mode only |
 | `homeassistant` | HA API, HA sensor input, HA notifications |
 | `monitoring` | Prometheus `/metrics` and syslog, with the endpoint as a substitution |
@@ -260,7 +261,8 @@ An owner's own install is an example config that pulls these in, with their valu
 
 ### 9.3 Documentation for a newcomer
 
-- Getting started: parts list (with the SHT40), wiring diagram, flashing from the ESPHome dashboard or CLI.
+- Getting started: parts list (with the SHT40), wiring diagram, flashing from the ESPHome dashboard or CLI. Power: USB 5 V is fine (Jack's plan).
+- Placement: keep the controller and especially the temperature sensor away from the fireplace's heat; where exactly is the owner's call, and the docs only give guidance.
 - Pairing with your own remote, and what to do without one.
 - First test: **OFF first**, with the original remote at hand, then ON, then one setting at a time.
 - Safety notes: keep the original remote, CO detector, what the 12-hour limit can and can't cover (7.3), "use at your own risk" for a gas appliance.
@@ -286,25 +288,26 @@ An owner's own install is an example config that pulls these in, with their valu
 2. Verify generated states one at a time (flame 3 / fan 4, then light, aux, secondary). Record each result in the repo.
 3. RX: confirm we decode the OEM remote and adopt its state.
 4. Manual entities in HA, metrics and logs into the monitoring stack.
-5. 12-hour timer and power-loss resume, tested by pulling power mid-session.
+5. Runtime limit and boot-off rule, tested by resetting the ESP32 mid-session.
 6. Thermostat with the local sensor, then HA sensor and fallback.
 
 ## 12. Open questions for Jack
 
 1. ~~**Sensor:**~~ Answered 2026-12-17: DHT11 in the shop, buy an SHT40. Which breakout (Adafruit, SparkFun or a generic one) is up to you; any I²C SHT40 works.
 2. **HA sensor:** do you want the HomePod mini in HA as a secondary input (HomePod Sensor Link, see 4.2), or should we go local only for now (proposed)?
-3. **12-hour clock:** should it count from the last time a person turned it on or extended it (proposed), or total burner-on time, or reset with each thermostat cycle?
-4. **Power loss without network time:** send OFF on boot (proposed), or trust the stored remaining time? Or add a ~$5 DS3231 RTC so the device always knows how long it was dark?
-5. **Receiver fail-safe:** does your fireplace's manual mention any built-in auto-off or timeout on the receiver? And do you want a UPS or power bank on the controller so the 12-hour limit holds through short outages?
-6. **Manual change during thermostat mode:** switch the thermostat off (proposed), or hold the manual setting for a while and then resume?
-7. **Fireplace features:** which of fan, light, aux and secondary burner does your fireplace actually have? Do you run IPI or CPI pilot?
+3. ~~**12-hour clock:**~~ Answered 2026-12-17: from the last command from a person other than OFF (7.1).
+4. ~~**Power loss:**~~ Answered 2026-12-17: come up off, report online (7.3).
+5. ~~**Receiver fail-safe / UPS:**~~ Moot: the fireplace loses power too (7.3).
+6. ~~**Manual change during thermostat mode:**~~ Answered: thermostat switches off (6.5).
+7. ~~**Fireplace features:**~~ Answered: flame and fan only, pilot IPI (9.1).
 8. **Fan in thermostat mode:** off, a fixed level, or start after a delay?
 9. **Min on/off times:** are 10 min on / 5 min off / 6 ignitions per hour acceptable, or does the fireplace manual say anything?
 10. **Setpoint limits:** proposed range 10–28 °C (or °F display?), default 20 °C.
-11. **Where it lives:** where will the ESP32 and sensor be mounted, and is there 5 V power there?
+11. ~~**Where it lives:**~~ Answered: USB power; placement is the owner's call, documented (9.3).
 12. **Logs into Loki:** send device logs to Loki, or keep metrics via HA only for now?
 13. **Repo:** when do you want it on GitHub, and public from the start or private first?
 14. **"Usable by anyone":** is the reading in 9 right (any Proflame 2 owner, via README and config), or did you mean something narrower, such as anyone in your household using it easily?
 15. ~~**Publishing:**~~ Answered 2026-12-17: MIT, history rewritten to remove the remote ID (9.4).
 16. **Upstream:** the "radio code" is proflame2-esp's code that builds and sends the 7-byte Proflame frame over the CC1101. Copy it into this repo (proposed, so their changes can't change what we transmit), or send our improvements back to them as well?
 17. ~~**Hard cap:**~~ Answered 2026-12-17: owners decide; default 12 hours (9.1). Confirm that "decide" includes turning it off.
+18. **OTA during a burn:** OK that an update or restart while the fire is on turns it off (7.3)?

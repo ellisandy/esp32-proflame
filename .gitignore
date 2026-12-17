@@ -11,3 +11,5 @@ secrets.h
 # Local-only data that identifies Jack's remote (never committed)
 private/
 .env
+.venv/
+.esphome/
