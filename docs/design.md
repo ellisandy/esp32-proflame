@@ -64,13 +64,22 @@ The ESP32-S3-N16R8 has two 240 MHz cores, 512 KB SRAM, 8 MB PSRAM and 16 MB flas
 | SHT40 / SHT45 | ±0.2 °C / ±0.1 °C | 0.01 °C | I²C | Recommended: cheap (about $5–10 on a breakout), stable, has CRC |
 | BME280 | ±0.5–1 °C | 0.01 °C | I²C | Adds pressure; self-heats a little |
 
-Recommendation: an **SHT40/SHT45** if Jack is buying one; a **DHT22** is acceptable if it's already in the shop. A DHT11 is not good enough.
+Decision (Jack, 2026-12-17): he has a **DHT11**, so we buy an **SHT40** (or SHT45) on an I²C breakout as the primary sensor. The DHT11 is used only as a bench stand-in while the SHT40 is on its way; thermostat mode is not used for real on a DHT11.
 
 Placement matters more than the sensor model:
 
 - The fireplace's radiant heat will make a sensor near it read far too high. Put the sensor at least a few metres away, at seated height, out of direct line of sight of the glass **(guess: needs a test with HA sensors to pick the spot)**.
 - Keep it off the ESP32 board itself (the S3 warms the board by a few degrees). A short cable or a separate small sensor enclosure works.
-- This argues for an HA room sensor as the primary input if one exists in a better spot, with the local sensor as fallback (see 6.4).
+- The local sensor is the primary input; an HA sensor is a secondary cross-check (6.1).
+
+**The HomePod mini in the room.** It has a temperature sensor, but getting it into HA is awkward (checked 2026-12-17):
+
+- HA's own integrations (HomeKit Controller, Apple TV) can't read it.
+- A community integration, [HomePod Sensor Link](https://github.com/barneyonline/ha-homepod-sensor-link) (HACS default since 2026-11-16, GPL-3.0), reads it locally over HomeKit. It needs HA 2026.12 or newer and HomeKit admin keys extracted from an encrypted iPhone backup, which may mean turning off SIP on an Apple Silicon Mac for a while. It's a few weeks old with little real-world feedback.
+- The older route, an iOS Shortcuts automation posting to an HA webhook, is reported to stop running by itself after iOS 18 updates.
+- The HomePod also warms itself a little while playing audio **(guess)**, and its reading updates slowly.
+
+So the controller never depends on it. If Jack wants it later, it can be the secondary input.
 
 ### 4.3 Radio
 
@@ -104,9 +113,9 @@ Rules for sending:
 
 ### 6.1 Inputs
 
-- **Primary:** an HA temperature sensor, received over the ESPHome API (`homeassistant` sensor platform).
-- **Fallback:** the local DHT22/SHT4x.
-- **Which is primary** is a setting (select: HA first / local first / local only). Default: HA first if Jack has a well-placed HA sensor, otherwise local only.
+- **Primary:** the local SHT40, read every 10 s.
+- **Secondary (optional):** an HA temperature sensor (for example the HomePod mini, if it's ever brought into HA), received over the ESPHome API (`homeassistant` sensor platform). Used as the fallback when the local sensor fails, and as a cross-check: if the two differ by more than 3 °C for 30 minutes, log a warning **(guess on thresholds)**.
+- **Source order** is a setting (local first / HA first / local only). Default: **local first** while an HA sensor is configured, otherwise **local only**.
 - A reading is **stale** after 5 minutes without an update **(guess)**.
 
 ### 6.2 Control loop (every 10 s)
@@ -239,8 +248,8 @@ Events that should be easy to find, each a single log line: every TX (full state
 
 ## 11. Open questions for Jack
 
-1. **Sensor:** do you have a DHT22 or a DHT11? If DHT11, are you OK buying an SHT40/SHT45 (about $5–10)?
-2. **HA sensor:** is there an existing HA temperature sensor in the room, away from the fireplace, that should be the primary input?
+1. ~~**Sensor:**~~ Answered 2026-12-17: DHT11 in the shop, buy an SHT40. Which breakout (Adafruit, SparkFun or a generic one) is up to you; any I²C SHT40 works.
+2. **HA sensor:** do you want the HomePod mini in HA as a secondary input (HomePod Sensor Link, see 4.2), or should we go local only for now (proposed)?
 3. **12-hour clock:** should it count from the last time a person turned it on or extended it (proposed), or total burner-on time, or reset with each thermostat cycle?
 4. **Power loss without network time:** send OFF on boot (proposed), or trust the stored remaining time? Or add a ~$5 DS3231 RTC so the device always knows how long it was dark?
 5. **Receiver fail-safe:** does your fireplace's manual mention any built-in auto-off or timeout on the receiver? And do you want a UPS or power bank on the controller so the 12-hour limit holds through short outages?
