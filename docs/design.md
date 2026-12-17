@@ -86,6 +86,10 @@ So the controller never depends on it. If Jack wants it later, it can be the sec
 
 Wiring for the generic ESP32-S3 + CC1101 build (also in `firmware/boards/esp32s3-cc1101.yaml`): VCC to 3V3 (never 5 V), GND, SCK GPIO12, MOSI GPIO11, MISO GPIO13, CSN GPIO10, GDO0 GPIO9, GDO2 unconnected. These avoid the N16R8's flash/PSRAM pins (26–37) and the strapping pins (0, 3, 45, 46). Attach the antenna before the board ever runs the firmware.
 
+**Jack's module: EBYTE E07-M1101D (SMA), marked 433M.** Pins per EBYTE's datasheet (E07-M1101D-TH user manual v1.20, same 8-pin header): 1 GND, 2 VCC (1.8–3.6 V), 3 GDO0, 4 CSN, 5 SCK, 6 MOSI, 7 MISO/GDO1, 8 GDO2. On the board, pin 1 is the square pad; odd pins (1, 3, 5, 7) are one column, even pins (2, 4, 6, 8) the other.
+
+**433 MHz board at 315 MHz.** The CC1101 chip itself covers 300–348 MHz, so it tunes to the Proflame frequency, but EBYTE specifies this module for 387–464 MHz: its matching network and filter are built for 433 MHz and will lose some power at 315 MHz **(guess: several dB to over 10 dB; not measured)**. The prior art recommends exactly this kind of 433 MHz module for Proflame and works with it, and a fireplace a few metres away needs little range. Nothing in software helps much: the firmware already uses the CC1101's maximum OOK power (PA table 0xC0, about +10 dBm). If range is poor on the bench: point the antenna well, try a 315 MHz antenna (a little better), or buy a 315 MHz-matched CC1101 module.
+
 CC1101 on SPI with GDO0 wired (needed for receive). Use 315 MHz tuned parts if available **(guess: Jack's module is a multi-band board; check its matching network)**.
 
 ## 5. Manual controls (Home Assistant and on-device web UI)

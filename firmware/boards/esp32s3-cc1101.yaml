@@ -1,5 +1,7 @@
 # Generic ESP32-S3 dev board (tested target: ESP32-S3-N16R8) + CC1101 breakout.
-# Proposed wiring (override any pin with substitutions in your main YAML):
+# Proposed wiring (override any pin with substitutions in your main YAML).
+# EBYTE E07-M1101D header numbers: 1 GND, 2 VCC, 3 GDO0, 4 CSN, 5 SCK,
+# 6 MOSI, 7 MISO, 8 GDO2. Other breakouts: match by signal name.
 #   CC1101  ESP32-S3
 #   VCC     3V3          (never 5 V)
 #   GND     GND
