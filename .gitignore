@@ -7,4 +7,7 @@ sdkconfig.old
 secrets.yaml
 secrets.h
 *.env
+
+# Local-only data that identifies Jack's remote (never committed)
+private/
 .env

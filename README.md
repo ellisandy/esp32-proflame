@@ -1,6 +1,6 @@
 # ESP32 Proflame
 
-A replacement controller for a Proflame 2 gas fireplace, built on an ESP32-S3-N16R8 with a CC1101 sub-GHz transceiver (315/433/868/915 MHz, SMA antenna).
+A replacement controller for Proflame 2 gas fireplaces (MIT licence, meant for any Proflame 2 owner). The reference build is built on an ESP32-S3-N16R8 with a CC1101 sub-GHz transceiver (315/433/868/915 MHz, SMA antenna).
 
 ## What is known
 
@@ -10,9 +10,8 @@ A replacement controller for a Proflame 2 gas fireplace, built on an ESP32-S3-N1
 
 ## Layout
 
-- `captures/flipper/Fire_on.sub`, `Fire_off.sub`: original Flipper Zero recordings of the real remote (2026-12-12).
-- `captures/flipper/Proflame_Full/`: generated 68-file Flipper pack, with `manifest.json` (every state and payload) and `Tools/` (generator and decoder).
-- `captures/flipper/Fireplace_Remote_Setup/`: 5-button Flipper Sub-GHz Remote map.
+- `docs/`: design and, later, setup guides.
+- `private/` (git-ignored, local only): the maintainer's own Flipper recordings and generated pack. They identify one remote, so they are never committed.
 
 ## Design
 

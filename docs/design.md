@@ -10,15 +10,15 @@ Replace the Proflame 2 remote (broken screen) with a Wi-Fi controller that:
 
 - gives full manual control of every function the remote has;
 - runs a thermostat **on the ESP32 itself**, so it keeps working when Home Assistant or the network is down;
-- never lets the burner run longer than 12 hours without a new request, even across a power cut;
+- never lets the burner run longer than a set limit (default 12 hours, chosen by each owner) without a new request, even across a power cut;
 - reports metrics, logs and health into the existing home monitoring stack;
 - is **usable by any Proflame 2 owner**, not only on Jack's fireplace and network (Jack, 2026-12-17: "mostly usable by anyone"). See section 9.
 
 ## 2. What we know about the fireplace
 
-From the README and `captures/`:
+From the README and the maintainer's own Flipper recordings (kept out of git in `private/`):
 
-- 315 MHz OOK, Proflame 2 protocol, remote serial in `captures/` (private).
+- 315 MHz OOK, Proflame 2 protocol. Each remote has its own serial; it is configuration, never code (section 9).
 - Every frame carries the **whole state**: power, flame 0–6, fan 0–6, light 0–6, aux, secondary burner, pilot mode (IPI/CPI), thermostat flag. There is **no readback**: the controller only knows what it last sent.
 - Only the captured ON (flame 6, fan 2) and OFF are proven on the fireplace. Every other state is generated and unproven. The cmd2 checksum mapping is provisional.
 - Prior art ([phidauex/proflame2-esp](https://github.com/phidauex/proflame2-esp), MIT, an ESPHome external component on ESP-IDF, ESP32-S3 supported): 5 repeats per command, at least 200 ms between commands, an RX path used only for pairing. It does not follow the OEM remote, and its docs tell you to pull the remote's batteries so the two don't fight. Its thermostat is a bang-bang loop on an HA sensor and shuts the burner off if that sensor goes away.
@@ -158,7 +158,7 @@ The protocol has a thermostat flag, used by the OEM remote's own thermostat mode
 
 ### 7.1 Rule
 
-- The burner may run at most **12 hours** since the last explicit "on" or "extend" from a person (HA, web UI, OEM remote). Thermostat cycles do **not** reset the clock; only a person does. **(Interpretation: open question below.)**
+- The burner may run at most the **runtime limit** (default **12 hours**; each owner sets it, section 9.1) since the last explicit "on" or "extend" from a person (HA, web UI, OEM remote). Thermostat cycles do **not** reset the clock; only a person does. **(Interpretation: open question below.)**
 - At 12 h the controller sends OFF (repeated 3 times, 300 ms apart), puts the thermostat in OFF, logs it, and raises an HA notification. A warning goes out 15 minutes before.
 
 ### 7.2 What is persisted
@@ -239,9 +239,10 @@ Reading of Jack's ask (guess, confirm): another Proflame 2 owner with an ESP32 a
 - **No remote identity in code.** The serial and checksum constants are configuration (ESPHome `substitutions` in a git-ignored file), or **learned** with a pairing button: hold the original remote's button, the CC1101 hears it, and the device stores the serial and constants in flash. Prior art already has this flow; we keep it. A fireplace without a working remote can use a generated identity and the receiver's own learn button **(guess: check the Proflame 2 receiver's pairing procedure)**.
 - **Fitted features are switches in config.** Fan, light, aux and secondary burner each have `enabled: true/false`; disabled features create no HA entity and are always sent as 0/off.
 - **Any temperature sensor.** The thermostat takes any ESPHome sensor by `id` (SHT4x, DHT22, BME280, an HA sensor). The SHT40 is the documented default, not a requirement.
-- **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The maximum runtime is configurable **down** from 12 hours but never above it **(proposed: hard cap of 12 h in code)**.
+- **Units and limits.** °C or °F display, setpoint range, hysteresis, minimum times and flame steps are config with safe defaults. The runtime limit is the owner's choice (Jack, 2026-12-17: "Users should be able to decide"): default 12 hours, any value allowed. Turning it off needs an explicit `runtime_limit: none` and logs a warning at every boot **(my reading of "decide"; confirm)**. Jack's own install keeps 12 hours.
 - **Board profiles.** Pin maps as ESPHome packages: generic ESP32-S3 + CC1101 breakout (Jack's build), plus the LilyGO T-Embed CC1101 that the prior art supports. Classic ESP32 builds should work but are untested.
 - **HA optional.** Everything works from the device's own web page; HA is an extra. Same for monitoring.
+- **Temperature sensor optional** (Jack, 2026-12-17). With no sensor configured the device runs in **manual mode only**: no climate entity, no thermostat settings, everything else (controls, runtime limit, power-loss resume, monitoring) unchanged. Adding a sensor later and the `thermostat` package turns thermostat mode on.
 
 ### 9.2 Optional packages
 
@@ -250,7 +251,7 @@ Shipped as ESPHome `packages:` so a user includes only what they want:
 | Package | What it adds |
 |---|---|
 | `core` (required) | radio, manual controls, 12-hour limit, power-loss resume, web UI |
-| `thermostat` | climate entity and loop (section 6) |
+| `thermostat` | climate entity and loop (section 6); needs a temperature sensor. Leave it out for manual mode only |
 | `homeassistant` | HA API, HA sensor input, HA notifications |
 | `monitoring` | Prometheus `/metrics` and syslog, with the endpoint as a substitution |
 | `board-*` | pin maps |
@@ -267,8 +268,8 @@ An owner's own install is an example config that pulls these in, with their valu
 
 ### 9.4 Publishing
 
-- **Licence:** the radio code is from MIT-licensed prior art, so MIT for the whole repo is the simple choice, keeping the original copyright notice.
-- **Captures:** `captures/` holds Jack's remote serial, which `AGENTS.md` treats as private. Before anything goes public, the captures move to a private place (or are kept in a private repo) and the public history must not contain them. The simplest path is a new public repo started from a clean tree, with this local repo kept private.
+- **Licence: MIT** (Jack, 2026-12-17: "MIT is great"). `LICENSE` is committed. The radio code copied from proflame2-esp (also MIT) keeps its original copyright notice.
+- **Captures:** done 2026-12-17, at Jack's request. The captures moved to the git-ignored `private/` and git history was rewritten so no commit contains them; a scan of every object in the repository found no trace of the remote's serial. A bundle of the old history is kept outside the repo as an undo (`~/Development/esp32-proflame-before-history-rewrite.bundle`, still contains the serial; delete it once you're happy). This repo can now be published as is.
 - **Upstream:** the protocol component might be better contributed back to proflame2-esp than forked, with our thermostat, safety timer and packages on top. Open question.
 
 ## 10. Safety
@@ -302,8 +303,8 @@ An owner's own install is an example config that pulls these in, with their valu
 10. **Setpoint limits:** proposed range 10–28 °C (or °F display?), default 20 °C.
 11. **Where it lives:** where will the ESP32 and sensor be mounted, and is there 5 V power there?
 12. **Logs into Loki:** send device logs to Loki, or keep metrics via HA only for now?
-13. **Repo:** stay local-only for now, or create a private GitHub repo later?
+13. **Repo:** when do you want it on GitHub, and public from the start or private first?
 14. **"Usable by anyone":** is the reading in 9 right (any Proflame 2 owner, via README and config), or did you mean something narrower, such as anyone in your household using it easily?
-15. **Publishing:** do you want this public on GitHub eventually? If so, OK with MIT, and with a fresh public repo that leaves the captures out of its history?
-16. **Upstream:** contribute the radio part back to proflame2-esp, or keep our own copy?
-17. **Hard cap:** OK that no config can raise the runtime limit above 12 hours?
+15. ~~**Publishing:**~~ Answered 2026-12-17: MIT, history rewritten to remove the remote ID (9.4).
+16. **Upstream:** the "radio code" is proflame2-esp's code that builds and sends the 7-byte Proflame frame over the CC1101. Copy it into this repo (proposed, so their changes can't change what we transmit), or send our improvements back to them as well?
+17. ~~**Hard cap:**~~ Answered 2026-12-17: owners decide; default 12 hours (9.1). Confirm that "decide" includes turning it off.
