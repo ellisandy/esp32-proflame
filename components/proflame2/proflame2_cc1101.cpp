@@ -340,6 +340,7 @@ void ProFlame2Component::configure_cc1101() {
   const uint32_t freq = (uint32_t(this->read_register(CC1101_FREQ2)) << 16) |
                         (uint32_t(this->read_register(CC1101_FREQ1)) << 8) |
                         this->read_register(CC1101_FREQ0);
+  this->radio_ok_ = freq == 0x0C1D89;
   if (freq == 0x0C1D89) {
     ESP_LOGI(TAG, "CC1101 settings verified (FREQ 0x%06X)", (unsigned) freq);
   } else {

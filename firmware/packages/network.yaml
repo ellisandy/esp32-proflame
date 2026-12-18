@@ -6,8 +6,11 @@ substitutions:
 # reboots because HA is unreachable.
 
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  # No home network in the build on purpose: enter it once on the setup
+  # hotspot. ESPHome keys those saved details to a fixed slot only when the
+  # YAML names no network, so they survive every later update. If you put
+  # ssid/password here instead, the YAML wins and the hotspot details are
+  # forgotten at each new build.
   # Recover a wedged network stack, but slowly; a reboot comes up off.
   reboot_timeout: 60min
   ap:

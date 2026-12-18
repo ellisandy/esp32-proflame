@@ -304,6 +304,14 @@ Limits to be honest about:
 - First build: ESPHome's standard page (`web_server` version 3), which works on a phone and a laptop but is a generic list of controls.
 - Next: our own fireplace page, served from the device itself (no internet needed, embedded in the firmware with `web_server: js_include`). Big **On/Off**, flame and fan sliders, the runtime countdown with **Extend**, a clearly separate **Emergency off**, current temperature and setpoint when a sensor is fitted, and settings (runtime limit, fitted features, minimum times, pairing) behind a Settings section. Layout adapts from phone to laptop; large touch targets; works in light and dark mode.
 
+### 9.8 Status light (Jack, 2026-12-17: "Build it like you described")
+
+The board's own RGB LED (WS2812, `status_led_pin`, GPIO48 on most S3-N16R8 boards) shows what the controller is doing, in this priority order: fast red blink = radio fault (the CC1101 did not keep its settings at boot); white = sending a command; cyan blink = pairing a remote; slow amber blink = last 15 minutes before the runtime limit; blue = thermostat heating, green = at setpoint (when the thermostat is built); flickering orange = burning, brighter at higher flame; slow purple pulse = no Wi-Fi; off = fireplace off. "Status light" (switch) turns it off for a dark room and "Status light brightness" scales it; both are kept across restarts. Package: `firmware/packages/status_light.yaml`, optional.
+
+### 9.9 Wi-Fi details survive updates
+
+ESPHome stores Wi-Fi details entered on the setup hotspot under a key derived from the build's configuration when the YAML names a network, so every new build forgot them (seen 2026-12-17). When the YAML names no network the key is fixed, so the details survive every update. The build therefore has no `ssid`/`password`: everyone, the easy path included, enters the home network once on the "Fireplace setup" hotspot. Until it is set up the device reboots every 60 minutes (`wifi: reboot_timeout`), which is harmless because it boots off. Someone who prefers the network in `secrets.yaml` can add `ssid`/`password` back; the YAML then wins.
+
 ### 9.5 Publishing
 
 - **Licence: MIT** (Jack, 2026-12-17: "MIT is great"). `LICENSE` is committed. The radio code copied from proflame2-esp (also MIT) keeps its original copyright notice.

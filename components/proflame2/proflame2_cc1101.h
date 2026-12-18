@@ -136,6 +136,19 @@ class ProFlame2Component : public Component,
   }
   bool has_identity() const { return this->identity_configured_; }
 
+  // esp32-proflame: read-only status for the status light.
+  bool is_burning() const { return this->current_state_.power; }
+  uint8_t get_flame_level() const { return this->current_state_.flame_level; }
+  bool is_thermostat_on() const { return this->current_state_.thermostat; }
+  bool is_sending() const {
+    return this->tx_pending_ || this->send_pending_ || this->extra_off_sends_ > 0;
+  }
+  bool radio_ok() const { return this->radio_ok_; }
+  bool runtime_warning() const { return this->runtime_warned_ && this->current_state_.power; }
+  bool is_pairing() const {
+    return this->learn_state_ != LearnState::kIdle && this->learn_state_ != LearnState::kPersisted;
+  }
+
   // Switch components
   void set_power_switch(switch_::Switch *sw) { this->power_switch_ = sw; }
   void set_pilot_switch(switch_::Switch *sw) { this->pilot_switch_ = sw; }
@@ -370,6 +383,7 @@ class ProFlame2Component : public Component,
   void publish_off_reason_(const char *reason);
   bool identity_configured_{false};
   bool identity_warned_{false};
+  bool radio_ok_{false};
   uint32_t runtime_limit_s_{12 * 3600};
   uint32_t last_user_command_ms_{0};
   bool runtime_warned_{false};

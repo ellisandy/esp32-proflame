@@ -1,0 +1,91 @@
+# Status light on the board's own RGB LED (WS2812). Optional package.
+# Colours, highest priority first:
+#   fast red blink    radio fault (the CC1101 did not keep its settings)
+#   white             sending a command
+#   cyan blink        pairing a remote
+#   slow amber blink  last 15 minutes before the runtime limit
+#   blue / green      thermostat heating / at setpoint (thermostat: later)
+#   flickering orange burning, brighter at higher flame
+#   slow purple pulse no Wi-Fi
+#   off               fireplace off
+# "Status light" turns it off entirely; "Status light brightness" scales it.
+
+substitutions:
+  # Most ESP32-S3-N16R8 dev boards wire the RGB LED to GPIO48; some use 38.
+  status_led_pin: GPIO48
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    internal: true
+    pin: ${status_led_pin}
+    num_leds: 1
+    chipset: WS2812
+    rgb_order: GRB
+    restore_mode: ALWAYS_OFF
+    default_transition_length: 0s
+
+switch:
+  - platform: template
+    id: status_light_enabled
+    name: "Status light"
+    icon: "mdi:led-on"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+number:
+  - platform: template
+    id: status_light_brightness
+    name: "Status light brightness"
+    icon: "mdi:brightness-6"
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 5
+    max_value: 100
+    step: 5
+    initial_value: 40
+    optimistic: true
+    restore_value: true
+    mode: slider
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static float last_r = -1, last_g = -1, last_b = -1, last_v = -1;
+          const uint32_t t = millis();
+          auto *fp = id(fireplace);
+          float r = 0, g = 0, b = 0, v = 0;  // colour 0..1, level 0..1
+          auto blink = [&](uint32_t period) { return (t % period) < period / 2; };
+          if (!fp->radio_ok()) {
+            r = 1; v = blink(400) ? 1 : 0;
+          } else if (fp->is_sending()) {
+            r = g = b = 1; v = 1;
+          } else if (fp->is_pairing()) {
+            g = b = 1; v = blink(1000) ? 1 : 0;
+          } else if (fp->runtime_warning()) {
+            r = 1; g = 0.45; v = blink(2000) ? 1 : 0;
+          } else if (fp->is_burning()) {
+            r = 1; g = 0.35;
+            const float base = 0.35f + 0.65f * fp->get_flame_level() / 6.0f;
+            const float flicker = 0.75f + 0.25f * (random_uint32() % 1000) / 1000.0f;
+            v = base * flicker;
+          } else if (!wifi::global_wifi_component->is_connected()) {
+            r = 0.6; b = 1;
+            v = 0.15f + 0.85f * (0.5f + 0.5f * sinf(t * 6.2832f / 3000.0f));
+          }
+          if (!id(status_light_enabled).state) v = 0;
+          v *= id(status_light_brightness).state / 100.0f;
+          if (r == last_r && g == last_g && b == last_b && v == last_v) return;
+          last_r = r; last_g = g; last_b = b; last_v = v;
+          auto call = id(status_led).make_call();
+          call.set_transition_length(0);
+          if (v <= 0.001f) {
+            call.set_state(false);
+          } else {
+            call.set_state(true);
+            call.set_rgb(r, g, b);
+            call.set_brightness(v);
+          }
+          call.perform();
