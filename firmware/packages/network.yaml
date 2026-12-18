@@ -1,3 +1,6 @@
+substitutions:
+  log_level: INFO
+
 # Wi-Fi, the device's own web page, Home Assistant API and OTA, all locked.
 # Works without Home Assistant: the controller keeps running and never
 # reboots because HA is unreachable.
@@ -15,7 +18,11 @@ wifi:
 captive_portal:
 
 logger:
-  level: INFO
+  # INFO for everyday use. For bench checks build with
+  #   esphome -s log_level DEBUG run fireplace.yaml
+  # which adds the start-up summary (radio check) and every frame sent,
+  # including the remote serial: keep DEBUG off the network logs.
+  level: ${log_level}
 
 api:
   encryption:
