@@ -39,12 +39,52 @@ proflame2:
 
   # Fitted features. Delete a block if your fireplace doesn't have it.
   fan:
-    name: "Fan"
-    icon: "mdi:fan"
-    mode: slider
+    id: fireplace_fan_level
+    name: "Fan level"
+    internal: true
   # light:
   #   name: "Fireplace light"
   # aux:
   #   name: "Aux"
   # secondary_flame:
   #   name: "Secondary burner"
+
+# Fan as a real fan entity: off plus 6 speeds (HomeKit shows a fan tile).
+# Delete this block together with the fan entry above if you have no fan.
+fan:
+  - platform: template
+    id: fireplace_fan
+    name: "Fan"
+    speed_count: 6
+    restore_mode: NO_RESTORE
+    on_state:
+      - script.execute: apply_fan
+    on_speed_set:
+      - script.execute: apply_fan
+
+script:
+  - id: apply_fan
+    then:
+      - lambda: |-
+          auto *f = id(fireplace_fan);
+          const int level = f->state ? std::max(1, f->speed) : 0;
+          if (id(fireplace)->get_fan_level() != level) {
+            auto call = id(fireplace_fan_level).make_call();
+            call.set_value(level);
+            call.perform();
+          }
+
+interval:
+  - interval: 500ms
+    then:
+      - lambda: |-
+          // Follow the fan level when it changes elsewhere.
+          const int level = id(fireplace)->get_fan_level();
+          auto *f = id(fireplace_fan);
+          const int shown = f->state ? f->speed : 0;
+          if (shown != level) {
+            auto call = f->make_call();
+            call.set_state(level > 0);
+            if (level > 0) call.set_speed(level);
+            call.perform();
+          }

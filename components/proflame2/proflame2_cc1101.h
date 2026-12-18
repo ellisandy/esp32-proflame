@@ -139,6 +139,7 @@ class ProFlame2Component : public Component,
   // esp32-proflame: read-only status for the status light.
   bool is_burning() const { return this->current_state_.power; }
   uint8_t get_flame_level() const { return this->current_state_.flame_level; }
+  uint8_t get_fan_level() const { return this->current_state_.fan_level; }
   bool is_thermostat_on() const { return this->current_state_.thermostat; }
   bool is_sending() const {
     return this->tx_pending_ || this->send_pending_ || this->extra_off_sends_ > 0;

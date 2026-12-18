@@ -16,13 +16,16 @@ proflame2:
     aux: false
     pilot: ${pilot_mode}
 
+  # The raw power switch and flame number stay inside the device; Home
+  # Assistant and HomeKit see the "Fireplace" light below instead.
   power:
-    name: "Fireplace"
-    icon: "mdi:fireplace"
+    id: fireplace_power
+    name: "Fireplace power"
+    internal: true
   flame:
+    id: fireplace_flame
     name: "Flame"
-    icon: "mdi:fire"
-    mode: slider
+    internal: true
 
   runtime_limit_number:
     name: "Runtime limit (hours)"
@@ -54,3 +57,57 @@ proflame2:
 substitutions:
   runtime_limit: 12h
   pilot_mode: ipi
+
+# "Fireplace" as a dimmable light: on/off is the fire, brightness is the
+# flame height (1-6, so 50% = 3). HomeKit shows it as a dimmer. It drives the
+# power switch and flame number above, so the runtime limit, the boot-off rule
+# and the runtime clock apply exactly as before. Writes that match the current
+# state send nothing, so keeping this entity in step never restarts the clock.
+output:
+  - platform: template
+    id: flame_output
+    type: float
+    write_action:
+      - lambda: |-
+          auto *fp = id(fireplace);
+          if (state <= 0.0f) {
+            if (fp->is_burning()) id(fireplace_power).turn_off();
+            return;
+          }
+          int level = (int) ceilf(state * 6.0f - 0.001f);
+          level = std::max(1, std::min(6, level));
+          if (std::max<int>(1, fp->get_flame_level()) != level) {
+            auto call = id(fireplace_flame).make_call();
+            call.set_value(level);
+            call.perform();
+          }
+          if (!fp->is_burning()) id(fireplace_power).turn_on();
+
+light:
+  - platform: monochromatic
+    id: fireplace_light
+    name: "Fireplace"
+    icon: "mdi:fireplace"
+    output: flame_output
+    gamma_correct: 1.0
+    default_transition_length: 0s
+    restore_mode: ALWAYS_OFF
+
+interval:
+  - interval: 500ms
+    then:
+      - lambda: |-
+          // Follow changes made elsewhere (runtime limit, emergency off, boot).
+          auto *fp = id(fireplace);
+          auto *ls = id(fireplace_light);
+          const bool on = fp->is_burning();
+          const float bri = std::max<int>(1, fp->get_flame_level()) / 6.0f;
+          const bool ls_on = ls->remote_values.is_on();
+          const float ls_bri = ls->remote_values.get_brightness();
+          if (on != ls_on || (on && fabsf(ls_bri - bri) > 0.01f)) {
+            auto call = ls->make_call();
+            call.set_state(on);
+            if (on) call.set_brightness(bri);
+            call.set_transition_length(0);
+            call.perform();
+          }

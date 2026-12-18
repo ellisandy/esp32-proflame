@@ -95,6 +95,15 @@ CC1101 on SPI with GDO0 wired (needed for receive). Use 315 MHz tuned parts if a
 
 ## 5. Manual controls (Home Assistant and on-device web UI)
 
+**Entity layout (Jack, 2026-12-17: "Yes").** Home Assistant and HomeKit see native entities, so neither needs templates:
+
+- **Fireplace** is a dimmable *light*: on/off is the fire, brightness is the flame height 1–6 (50 % = 3). HomeKit shows a dimmer.
+- **Fan** is a *fan* with 6 speeds plus off. HomeKit shows a fan tile.
+- **Thermostat** will be a *climate* entity (Heat/Off with a setpoint) once a sensor is fitted.
+- Runtime remaining, Extend runtime, Emergency off, Last automatic off and the status-light settings stay as extra entities for dashboards and automations; leave them out of the HomeKit Bridge.
+
+The light and fan drive the component's own power switch and level numbers (now internal), so the runtime limit, the boot-off rule and the runtime clock apply unchanged. A write that matches the current state sends nothing, so keeping the entities in step never restarts the runtime clock. The table below lists the underlying controls.
+
 | Entity | Type | Range | Notes |
 |---|---|---|---|
 | Fireplace | switch | on/off | Turning on uses the last manual flame/fan/light |
@@ -355,5 +364,5 @@ ESPHome stores Wi-Fi details entered on the setup hotspot under a key derived fr
 15. ~~**Publishing:**~~ Answered 2026-12-17: MIT, history rewritten to remove the remote ID (9.5).
 16. **Upstream:** the "radio code" is proflame2-esp's code that builds and sends the 7-byte Proflame frame over the CC1101. Copy it into this repo (proposed, so their changes can't change what we transmit), or send our improvements back to them as well?
 17. ~~**Hard cap:**~~ Answered 2026-12-17: owners decide; default 12 hours (9.1). Confirm that "decide" includes turning it off.
-18. **OTA during a burn:** OK that an update or restart while the fire is on turns it off (7.3)?
+18. **OTA during a burn:** OK that an update or restart while the fire is on turns it off (7.3)? Seen 2026-12-17: an update pushed while Jack had the fire on turned it off. Proposal: refuse OTA while burning unless forced, or at least check before every update.
 19. **Easy-path security:** for the prebuilt firmware, set the password on first setup, or require adoption in the ESPHome dashboard (9.6)?
