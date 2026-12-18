@@ -14,3 +14,6 @@ private/
 .venv/
 .esphome/
 .build/
+
+# esp32-proflame: private per-house builds
+firmware/*.local.yaml
