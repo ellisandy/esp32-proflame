@@ -334,6 +334,18 @@ void ProFlame2Component::configure_cc1101() {
 
   this->radio_mode_ = RadioMode::kTx;
   ESP_LOGD(TAG, "CC1101 configured for 314.973 MHz OOK at 2400 baud (TX)");
+
+  // esp32-proflame: read the frequency back so a radio that does not keep
+  // its settings (wiring, power) shows up at boot instead of at the fireplace.
+  const uint32_t freq = (uint32_t(this->read_register(CC1101_FREQ2)) << 16) |
+                        (uint32_t(this->read_register(CC1101_FREQ1)) << 8) |
+                        this->read_register(CC1101_FREQ0);
+  if (freq == 0x0C1D89) {
+    ESP_LOGI(TAG, "CC1101 settings verified (FREQ 0x%06X)", (unsigned) freq);
+  } else {
+    ESP_LOGW(TAG, "CC1101 did not keep its settings: FREQ reads 0x%06X, expected 0x0C1D89",
+             (unsigned) freq);
+  }
 }
 
 void ProFlame2Component::reinit_radio_() {
