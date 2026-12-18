@@ -86,7 +86,8 @@ bool ProFlame2Component::learn_confirm() {
   this->learn_state_ = LearnState::kPersisted;
   this->learn_persisted_ms_ = millis();
   this->publish_diagnostic_sensors_();
-  ESP_LOGI(TAG_LEARN,
+  // esp32-proflame: DEBUG, not INFO: the serial must not reach network logs.
+  ESP_LOGD(TAG_LEARN,
            "Learned values committed: serial=0x%06X c1=0x%X d1=0x%X "
            "c2=0x%X d2=0x%X",
            this->serial_number_, this->ecc_c1_, this->ecc_d1_, this->ecc_c2_,
@@ -119,7 +120,8 @@ void ProFlame2Component::on_packet_decoded_(const DecodedPacket &p) {
   if (c.valid_packet_count == 0) {
     seed_candidate_(c, p);
     this->learn_state_ = LearnState::kCapturing;
-    ESP_LOGI(TAG_LEARN,
+    // esp32-proflame: DEBUG, not INFO: the serial must not reach network logs.
+    ESP_LOGD(TAG_LEARN,
              "First valid packet: serial=0x%06X cmd1=0x%02X cmd2=0x%02X "
              "→ c1=0x%X d1=0x%X c2=0x%X d2=0x%X "
              "(press a different button to validate ECC)",
@@ -132,9 +134,9 @@ void ProFlame2Component::on_packet_decoded_(const DecodedPacket &p) {
     // Reseed from the new packet — same authoritative-restart behavior we've
     // always had. Doesn't indicate a formula problem, just that a second
     // remote is in range or a stray decode landed.
-    ESP_LOGW(TAG_LEARN,
-             "Serial mismatch — restarting capture (was 0x%06X got 0x%06X)",
-             c.serial, p.serial);
+    // esp32-proflame: the warning carries no serial; the values go to DEBUG.
+    ESP_LOGW(TAG_LEARN, "Serial mismatch — restarting capture");
+    ESP_LOGD(TAG_LEARN, "Serial mismatch: was 0x%06X got 0x%06X", c.serial, p.serial);
     seed_candidate_(c, p);
     return;
   }
@@ -183,7 +185,8 @@ void ProFlame2Component::on_packet_decoded_(const DecodedPacket &p) {
       c.cmd1.distinct >= kLearnMinDistinctCmds &&
       c.cmd2.distinct >= kLearnMinDistinctCmds) {
     this->learn_state_ = LearnState::kConverged;
-    ESP_LOGI(TAG_LEARN,
+    // esp32-proflame: DEBUG, not INFO: the serial must not reach network logs.
+    ESP_LOGD(TAG_LEARN,
              "CONVERGED — awaiting user confirm: serial=0x%06X c1=0x%X "
              "d1=0x%X c2=0x%X d2=0x%X (validated across %u distinct cmd1, "
              "%u distinct cmd2)",

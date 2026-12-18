@@ -20,3 +20,7 @@ time:
 
 syslog:
   port: ${syslog_port}
+  # RFC 5424 parses without guessing in most receivers (Alloy's default).
+  format: RFC5424
+  # INFO or quieter on the network: DEBUG lines carry the remote's serial.
+  level: INFO
