@@ -72,6 +72,15 @@ climate:
           id(fireplace)->note_user_command();
           if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT)
             id(thermostat_release_fire) = false;
+          // Turning the thermostat Off puts out a fire it lit at once: the
+          // minimum on-time protects the igniter from the thermostat's own
+          // cycling, not from a person saying stop.
+          if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_OFF &&
+              id(fireplace_thermostat)->action == climate::CLIMATE_ACTION_HEATING &&
+              id(fireplace)->is_burning() && !id(thermostat_release_fire)) {
+            ESP_LOGI("thermostat", "Thermostat turned off: turning the fire off");
+            id(fireplace)->set_power(false);
+          }
 
 interval:
   - interval: 1s
