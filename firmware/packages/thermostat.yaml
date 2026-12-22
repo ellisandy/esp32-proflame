@@ -12,6 +12,9 @@
 #     "relight margin" below the setpoint  lights again (default 1 °F)
 #   "Thermostat keeps a low flame" off: it shuts off just past the setpoint.
 #   All of these are settings in Home Assistant; no reflash needed.
+# - "Thermostat quiet mode" (off by default, being tested) sets the protocol's
+#   thermostat flag on the thermostat's own commands, which may stop the
+#   receiver beeping. A person's commands and safety OFFs are always plain.
 # - Minimum on and off times protect the igniter and valve (default 15 min)
 #   for the thermostat's own switching. A person changing the setpoint or
 #   turning Heat on resets them: it decides 5 s later (so a dragged slider
@@ -74,6 +77,13 @@ esphome:
         - script.execute: thermostat_apply_margins
 
 switch:
+  - platform: template
+    id: thermostat_quiet
+    name: "Thermostat quiet mode"
+    icon: mdi:volume-off
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
   - platform: template
     id: thermostat_low_flame
     name: "Thermostat keeps a low flame"
@@ -168,6 +178,7 @@ climate:
           ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
                    id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
           id(thermostat_last_step_ms) = 0;  // set flame and fan at once
+          fp->set_thermostat_flag(id(thermostat_quiet).state);
           fp->set_power(true);
     idle_action:
       - lambda: |-
@@ -179,6 +190,7 @@ climate:
           if (fp->is_burning()) {
             ESP_LOGI("thermostat", "Idle: %.1f °C is past setpoint %.1f °C, turning off",
                      id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
+            fp->set_thermostat_flag(id(thermostat_quiet).state);
             fp->set_power(false);
           }
     on_control:
@@ -201,6 +213,7 @@ climate:
               id(fireplace_thermostat)->action == climate::CLIMATE_ACTION_HEATING &&
               id(fireplace)->is_burning() && !id(thermostat_release_fire)) {
             ESP_LOGI("thermostat", "Thermostat turned off: turning the fire off");
+            id(fireplace)->set_thermostat_flag(false);  // a person's OFF: plain
             id(fireplace)->set_power(false);
           }
 
@@ -233,7 +246,10 @@ interval:
               id(thermostat_fan_override) = true;
             }
           }
-          if (!active) id(thermostat_fan_override) = false;
+          if (!active) {
+            id(thermostat_fan_override) = false;
+            fp->set_thermostat_flag(false);
+          }
           // The fire went out while the thermostat wanted heat: runtime
           // limit, emergency off or a restart. Don't relight on its own.
           if (active && was_burning && !burning &&
@@ -293,6 +309,7 @@ interval:
               const int lo = (int) id(thermostat_low_fan).state;
               const int fan = (int) lroundf(lo + (hi - lo) * (flame - 1) / 5.0f);
               bool stepped = false;
+              fp->set_thermostat_flag(id(thermostat_quiet).state);
               if (fp->get_flame_level() != flame) {
                 ESP_LOGI("thermostat", "%.1f °F below setpoint: flame %d -> %d",
                          below_f, fp->get_flame_level(), flame);

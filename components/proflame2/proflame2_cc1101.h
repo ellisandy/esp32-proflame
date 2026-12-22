@@ -163,6 +163,15 @@ class ProFlame2Component : public Component,
   // Counts manual fan changes: the thermostat then leaves the fan alone.
   void note_manual_fan() { this->manual_fan_changes_++; }
   uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
+  // Thermostat flag for the next frames, without sending anything now. Set
+  // while our thermostat drives the fire ("quiet mode"); cleared for every
+  // person's command and every safety OFF, so those go out as plain commands.
+  void set_thermostat_flag(bool on) {
+    if (this->current_state_.thermostat != on) {
+      this->current_state_.thermostat = on;
+      this->buffer_dirty_ = true;
+    }
+  }
   bool runtime_warning() const { return this->runtime_warned_ && this->current_state_.power; }
   bool is_pairing() const {
     return this->learn_state_ != LearnState::kIdle && this->learn_state_ != LearnState::kPersisted;

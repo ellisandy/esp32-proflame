@@ -111,6 +111,7 @@ void ProFlame2Component::set_runtime_limit_from_user(float hours) {
 
 void ProFlame2Component::safety_off(const char *reason) {
   ESP_LOGW(TAG, "Safety OFF: %s", reason);
+  this->set_thermostat_flag(false);  // a plain OFF, as the remote sends
   if (this->current_state_.power) {
     this->set_power(false);  // queues a send
   } else {
