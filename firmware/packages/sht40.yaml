@@ -1,0 +1,28 @@
+# Room temperature and humidity from an SHT40/SHT4x I2C breakout. Optional.
+# Wiring: VIN -> 3V3, GND -> GND, SDA -> GPIO8, SCL -> GPIO18 (the carrier
+# board's J5). Most breakouts already have pull-up resistors on SDA/SCL.
+
+substitutions:
+  i2c_sda_pin: GPIO8
+  i2c_scl_pin: GPIO18
+
+i2c:
+  id: sensor_bus
+  sda: ${i2c_sda_pin}
+  scl: ${i2c_scl_pin}
+  scan: true
+  frequency: 100kHz
+
+sensor:
+  - platform: sht4x
+    i2c_id: sensor_bus
+    address: 0x44
+    update_interval: 10s
+    temperature:
+      id: room_temperature
+      name: "Room temperature"
+      accuracy_decimals: 1
+    humidity:
+      id: room_humidity
+      name: "Room humidity"
+      accuracy_decimals: 0

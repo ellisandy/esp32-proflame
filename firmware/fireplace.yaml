@@ -25,6 +25,7 @@ packages:
   core: !include packages/core.yaml
   network: !include packages/network.yaml
   status_light: !include packages/status_light.yaml  # board RGB LED
+  room_sensor: !include packages/sht40.yaml  # SHT40 on I2C
   # monitoring: !include packages/monitoring.yaml
 
 proflame2:
