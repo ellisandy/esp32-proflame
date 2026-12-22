@@ -130,7 +130,14 @@ Rules for sending:
 
 **Built (2026-12-21), low-flame behaviour added 2026-12-22 (see the header of `firmware/packages/thermostat.yaml`):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 120 -s thermostat_min_off 120`, in seconds). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a lost sensor turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light shows blue while heating and green at setpoint.
 
-**Finding (2026-12-22, live test):** with the protocol's thermostat flag set (cmd1 0x02), the receiver still beeps and **ignores OFF**: a flagged OFF left the fire burning; a plain OFF put it out. The flag is not a "quiet" bit. Never send it until we know what the receiver expects with it.
+**Finding (2026-12-22, live tests):** cmd1's low two bits are a mode (00 manual off, 01 manual on, 10/11 thermostat), and in thermostat mode the flame level is the heat request (per jeffgregx2/HACS-Proflame2's protocol notes). On Jack's fireplace:
+- cmd1 0x03 with flame 6 from off: **beeps once and lights**.
+- Flame 6 → 4 → 2 inside that mode: **silent**.
+- Flame 0 inside that mode: **fire goes out, silently**.
+- A frame with the bit set, power set and flame 6 does **not** turn it off (first test): "off" in thermostat mode is flame 0, not the power bit.
+- A fan change inside the mode beeped (first test).
+- Not yet tested: relighting by raising the flame from 0 inside the mode.
+Safety OFFs always clear the bit and send a plain manual OFF. The normal build never sets the bit; `firmware/packages/flag_test.yaml` holds the test buttons.
 
 ### 6.1 Inputs
 
