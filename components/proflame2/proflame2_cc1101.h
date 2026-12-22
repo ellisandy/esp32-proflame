@@ -147,6 +147,13 @@ class ProFlame2Component : public Component,
 
   // esp32-proflame: read-only status for the status light.
   bool is_burning() const { return this->current_state_.power; }
+  // Flame actually lit: in thermostat mode the power bit stays set and
+  // flame 0 means "out".
+  bool is_lit() const {
+    return this->current_state_.power &&
+           !(this->current_state_.thermostat && this->current_state_.flame_level == 0);
+  }
+  bool in_thermostat_mode() const { return this->current_state_.power && this->current_state_.thermostat; }
   uint8_t get_flame_level() const { return this->current_state_.flame_level; }
   uint8_t get_fan_level() const { return this->current_state_.fan_level; }
   bool is_thermostat_on() const { return this->current_state_.thermostat; }
@@ -163,9 +170,22 @@ class ProFlame2Component : public Component,
   // Counts manual fan changes: the thermostat then leaves the fan alone.
   void note_manual_fan() { this->manual_fan_changes_++; }
   uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
-  // Bench/test only (packages/flag_test.yaml): set power, thermostat-mode bit
-  // and flame together and send one frame. Not used by the normal build.
+  // Thermostat-mode bit for the next frames, without sending now. In that
+  // mode the flame is the heat request (0 = out) and flame changes are
+  // silent on the receiver. Cleared for every person's flame/power command
+  // and every safety OFF, so those go out as plain manual commands.
+  void set_thermostat_bit(bool on) {
+    if (this->current_state_.thermostat != on) {
+      this->current_state_.thermostat = on;
+      this->buffer_dirty_ = true;
+    }
+  }
+  // Set power, thermostat-mode bit, flame (and fan if >= 0) together and
+  // send one frame. Used by the quiet thermostat and the flag test buttons.
   void test_send_state(bool power, bool thermostat, uint8_t flame, int fan = -1) {
+    this->send_state(power, thermostat, flame, fan);
+  }
+  void send_state(bool power, bool thermostat, uint8_t flame, int fan = -1) {
     if (fan >= 0) this->current_state_.fan_level = fan > 6 ? 6 : fan;
     this->current_state_.power = power;
     this->current_state_.thermostat = thermostat;

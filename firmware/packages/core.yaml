@@ -77,23 +77,32 @@ output:
     write_action:
       - lambda: |-
           auto *fp = id(fireplace);
+          // A person's command always goes out as a plain manual command
+          // (thermostat-mode bit cleared). In thermostat mode the fire can be
+          // out with the power bit set, so "lit" is what counts here.
           if (state <= 0.0f) {
-            if (fp->is_burning()) {
+            if (fp->is_lit()) {
               fp->note_manual_change();
+              fp->set_thermostat_bit(false);
               id(fireplace_power).turn_off();
             }
             return;
           }
           int level = (int) lroundf(state * 6.0f);  // 50 % = 3
           level = std::max(1, std::min(6, level));
-          if (std::max<int>(1, fp->get_flame_level()) != level) {
+          const bool flame_differs = fp->in_thermostat_mode()
+              ? fp->get_flame_level() != level
+              : std::max<int>(1, fp->get_flame_level()) != level;
+          if (flame_differs) {
             fp->note_manual_change();
+            fp->set_thermostat_bit(false);
             auto call = id(fireplace_flame).make_call();
             call.set_value(level);
             call.perform();
           }
-          if (!fp->is_burning()) {
+          if (!fp->is_lit()) {
             fp->note_manual_change();
+            fp->set_thermostat_bit(false);
             id(fireplace_power).turn_on();
           }
 
@@ -117,7 +126,7 @@ interval:
           // light has accepted but not yet written.
           auto *fp = id(fireplace);
           auto *ls = id(fireplace_light);
-          const bool on = fp->is_burning();
+          const bool on = fp->is_lit();
           const int level = std::max<int>(1, fp->get_flame_level());
           static bool last_on = false;
           static int last_level = -1;

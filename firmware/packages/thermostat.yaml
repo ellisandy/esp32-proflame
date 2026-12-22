@@ -6,33 +6,41 @@
 # - Setpoint 60-80 °F (15.5-26.5 °C).
 # - Follows the room temperature averaged over ~2 min ("Room temperature
 #   (smoothed)"), so wobbles and short furnace blasts don't move the fire.
+# - Quiet: it drives the fireplace in the receiver's thermostat mode, where
+#   the flame level is the heat request and flame changes, ignition from
+#   flame 0 and flame 0 itself are silent (tested on the fireplace,
+#   2026-12-22). One beep when it first lights after Heat is chosen; the fan
+#   is set once then (the "Thermostat fan" setting, default 2) and never
+#   changed by the thermostat, because every fan change beeps.
 # - Heats fast, then keeps a low flame for looks:
-#     more than the band below setpoint    full flame, "heating fan" speed
+#     more than the band below setpoint    full flame
 #     within the band (default 1 °F)       flame steps down, only on a clear change
-#     at or above the setpoint             lowest flame, "low flame fan" speed
-#     "shutoff margin" above the setpoint  fire off (default 3 °F)
+#     at or above the setpoint             lowest flame
+#     "shutoff margin" above the setpoint  flame 0: fire out (default 3 °F)
 #     "relight margin" below the setpoint  lights again (default 1 °F)
+#   With the fire out at flame 0 the fan keeps running until a plain OFF.
 #   "Thermostat keeps a low flame" off: it shuts off just past the setpoint.
 #   All of these are settings in Home Assistant; no reflash needed.
 # - Minimum on and off times protect the igniter and valve (default 15 min)
 #   for the thermostat's own switching. A person changing the setpoint or
 #   turning Heat on resets them: it decides 5 s later (so a dragged slider
 #   settles first), never relighting within 1 min of the fire going out.
-#   Turning the thermostat Off puts out a fire it lit at once.
+#   Turning the thermostat Off sends a plain OFF at once (one beep, fan
+#   stops). So do the runtime limit and emergency off.
 # - A manual flame or on/off change turns the thermostat off and leaves the
-#   fire as set. A manual fan change keeps your speed until the thermostat is
-#   turned off; the thermostat carries on.
+#   fire as set (sent as a plain command). A manual fan change beeps and
+#   keeps your speed; the thermostat carries on.
 # - The runtime limit, emergency off and a lost sensor turn the thermostat
 #   off, and the fire stays out.
 # - After a restart the thermostat is always Off, like the fire.
-# - The thermostat's own ignitions and flame/fan steps do not restart the
+# - The thermostat's own ignitions and flame steps do not restart the
 #   runtime clock; turning the thermostat on or changing its setpoint does.
 
 substitutions:
   thermostat_min_on: "900"   # seconds (15 min); bench tests: -s thermostat_min_on 120
   thermostat_min_off: "900"  # seconds
   thermostat_default_setpoint: "20.5"  # °C (69 °F)
-  thermostat_step_s: "60"    # at most one flame/fan step per this many seconds
+  thermostat_step_s: "60"    # at most one flame step per this many seconds
   thermostat_settle_s: "5"   # wait after a setpoint change before deciding
   thermostat_relight_gap_s: "60"  # never relight sooner than this after going out
 
@@ -129,25 +137,14 @@ number:
     restore_value: true
     optimistic: true
   - platform: template
-    id: thermostat_heat_fan
-    name: "Thermostat heating fan"
+    id: thermostat_fan
+    name: "Thermostat fan"
     icon: mdi:fan
     entity_category: config
     min_value: 0
     max_value: 6
     step: 1
-    initial_value: 4
-    restore_value: true
-    optimistic: true
-  - platform: template
-    id: thermostat_low_fan
-    name: "Thermostat low flame fan"
-    icon: mdi:fan-speed-1
-    entity_category: config
-    min_value: 0
-    max_value: 6
-    step: 1
-    initial_value: 1
+    initial_value: 2
     restore_value: true
     optimistic: true
 
@@ -195,8 +192,14 @@ climate:
           if (std::isnan(id(room_temperature_smoothed).state)) return;
           ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
                    id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
-          id(thermostat_last_step_ms) = 0;  // set flame and fan at once
-          fp->set_power(true);
+          id(thermostat_last_step_ms) = 0;  // set the flame right after
+          if (fp->in_thermostat_mode()) {
+            fp->send_state(true, true, 6);  // relight from flame 0: silent
+          } else {
+            // Enter thermostat mode: one beep. The fan is set once, here.
+            const int fan = id(thermostat_fan_override) ? -1 : (int) id(thermostat_fan).state;
+            fp->send_state(true, true, 6, fan);
+          }
     idle_action:
       - lambda: |-
           auto *fp = id(fireplace);
@@ -204,9 +207,13 @@ climate:
             id(thermostat_release_fire) = false;
             return;  // the user took over: leave the fire as they set it
           }
-          if (fp->is_burning()) {
-            ESP_LOGI("thermostat", "Idle: %.1f °C is past setpoint %.1f °C, turning off",
-                     id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
+          if (fp->in_thermostat_mode()) {
+            if (fp->is_lit()) {
+              ESP_LOGI("thermostat", "Idle: %.1f °C is past setpoint %.1f °C, flame 0",
+                       id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
+              fp->send_state(true, true, 0);  // out, silently; fan runs on
+            }
+          } else if (fp->is_burning()) {
             fp->set_power(false);
           }
     on_control:
@@ -223,13 +230,14 @@ climate:
             id(thermostat_user_change_ms) = millis() | 1;
           if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT)
             id(thermostat_release_fire) = false;
-          // Turning the thermostat Off puts out a fire it lit at once: the
-          // minimum on-time protects the igniter from the thermostat's own
-          // cycling, not from a person saying stop.
+          // Turning the thermostat Off leaves thermostat mode at once with a
+          // plain OFF (bit cleared): fire out and fan off, whatever the
+          // minimum times say. They protect the igniter from the
+          // thermostat's own cycling, not from a person saying stop.
           if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_OFF &&
-              id(fireplace_thermostat)->action == climate::CLIMATE_ACTION_HEATING &&
-              id(fireplace)->is_burning() && !id(thermostat_release_fire)) {
-            ESP_LOGI("thermostat", "Thermostat turned off: turning the fire off");
+              id(fireplace)->in_thermostat_mode() && !id(thermostat_release_fire)) {
+            ESP_LOGI("thermostat", "Thermostat turned off: plain OFF");
+            id(fireplace)->set_thermostat_bit(false);
             id(fireplace)->set_power(false);
           }
 
@@ -242,9 +250,12 @@ interval:
           static uint32_t seen_manual = fp->get_manual_changes();
           static uint32_t seen_fan = fp->get_manual_fan_changes();
           static bool was_burning = false;
+          static bool was_lit = false;
           static uint32_t went_out_ms = 0;  // 0 = since boot
-          const bool burning = fp->is_burning();
-          if (was_burning && !burning) went_out_ms = millis() | 1;
+          const bool burning = fp->is_burning();  // power bit (safety view)
+          const bool lit = fp->is_lit();          // flame actually lit
+          if (was_lit && !lit) went_out_ms = millis() | 1;
+          was_lit = lit;
           const bool active = th->mode == climate::CLIMATE_MODE_HEAT;
           bool step_aside = false;
           const char *why = "";
@@ -286,7 +297,7 @@ interval:
             if (!active) {
               id(thermostat_user_change_ms) = 0;
             } else if (now - changed >= ${thermostat_settle_s} * 1000UL &&
-                       (burning || out_since >= ${thermostat_relight_gap_s} * 1000UL)) {
+                       (lit || out_since >= ${thermostat_relight_gap_s} * 1000UL)) {
               id(thermostat_user_change_ms) = 0;
               ESP_LOGI("thermostat", "Setpoint changed: deciding now (room %.1f °C, setpoint %.1f °C)",
                        id(room_temperature_smoothed).state, th->target_temperature);
@@ -303,11 +314,11 @@ interval:
             }
           }
 
-          // Flame and fan while the thermostat has the fire lit. These go
+          // Flame while the thermostat has the fire lit (fan untouched). These go
           // straight to the controller: not manual changes, and they don't
           // restart the runtime clock.
           const float t = id(room_temperature_smoothed).state;
-          if (active && !step_aside && burning && !fp->is_sending() &&
+          if (active && !step_aside && lit && fp->in_thermostat_mode() && !fp->is_sending() &&
               th->action == climate::CLIMATE_ACTION_HEATING && !std::isnan(t)) {
             const uint32_t now = millis();
             const uint32_t last = id(thermostat_last_step_ms);
@@ -323,19 +334,11 @@ interval:
               int flame = cur;
               if (last == 0 || fabsf(ideal - cur) > hold)
                 flame = (int) lroundf(ideal);
-              const int hi = (int) id(thermostat_heat_fan).state;
-              const int lo = (int) id(thermostat_low_fan).state;
-              const int fan = (int) lroundf(lo + (hi - lo) * (flame - 1) / 5.0f);
               bool stepped = false;
               if (fp->get_flame_level() != flame) {
                 ESP_LOGI("thermostat", "%.1f °F below setpoint: flame %d -> %d",
                          below_f, fp->get_flame_level(), flame);
-                fp->set_flame_level(flame);
-                stepped = true;
-              }
-              if (!id(thermostat_fan_override) && fp->get_fan_level() != fan) {
-                ESP_LOGI("thermostat", "Fan %d -> %d", fp->get_fan_level(), fan);
-                fp->set_fan_level(fan);
+                fp->set_flame_level(flame);  // thermostat mode: silent
                 stepped = true;
               }
               if (stepped || last == 0) id(thermostat_last_step_ms) = now ? now : 1;
