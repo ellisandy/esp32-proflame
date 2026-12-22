@@ -166,7 +166,7 @@ climate:
           auto *fp = id(fireplace);
           if (std::isnan(id(room_temperature).state)) return;
           ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
-                   id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
+                   id(room_temperature).state, id(fireplace_thermostat).target_temperature);
           id(thermostat_last_step_ms) = 0;  // set flame and fan at once
           fp->set_power(true);
     idle_action:
@@ -178,7 +178,7 @@ climate:
           }
           if (fp->is_burning()) {
             ESP_LOGI("thermostat", "Idle: %.1f °C is past setpoint %.1f °C, turning off",
-                     id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
+                     id(room_temperature).state, id(fireplace_thermostat).target_temperature);
             fp->set_power(false);
           }
     on_control:
@@ -189,7 +189,8 @@ climate:
           id(thermostat_last_step_ms) = 0;  // re-step flame for the new setpoint
           // A person changed it: decide again shortly instead of waiting out
           // the minimum on/off times (see the interval below).
-          if (x.get_target_temperature_low().has_value() ||
+          if (x.get_target_temperature().has_value() ||
+              x.get_target_temperature_low().has_value() ||
               (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT))
             id(thermostat_user_change_ms) = millis() | 1;
           if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT)
@@ -260,7 +261,7 @@ interval:
                        (burning || out_since >= ${thermostat_relight_gap_s} * 1000UL)) {
               id(thermostat_user_change_ms) = 0;
               ESP_LOGI("thermostat", "Setpoint changed: deciding now (room %.1f °C, setpoint %.1f °C)",
-                       id(room_temperature).state, th->target_temperature_low);
+                       id(room_temperature).state, th->target_temperature);
               // Shrinking a running timer to 1 s ends it at once; the
               // durations go straight back, so timers started now (say,
               // the minimum on-time after this ignition) run in full.
@@ -283,7 +284,7 @@ interval:
             const uint32_t now = millis();
             const uint32_t last = id(thermostat_last_step_ms);
             if (last == 0 || now - last >= ${thermostat_step_s} * 1000UL) {
-              const float below_f = (th->target_temperature_low - t) * 9.0f / 5.0f;
+              const float below_f = (th->target_temperature - t) * 9.0f / 5.0f;
               const float ramp = ${thermostat_ramp_f};
               int flame;
               if (below_f >= ramp) flame = 6;
