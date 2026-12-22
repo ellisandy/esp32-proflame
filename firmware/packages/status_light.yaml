@@ -4,12 +4,12 @@
 #   white             sending a command
 #   cyan blink        pairing a remote
 #   slow amber blink  last 15 minutes before the runtime limit
-#   flickering orange fire lit (by hand or by the thermostat), brighter at
-#                     higher flame
+#   flickering orange fire lit by the thermostat, brighter at higher flame
+#   flickering red    fire lit by hand (a flame-like flicker, unlike the
+#                     fast on/off radio-fault blink), brighter at higher flame
 #   slow purple pulse no Wi-Fi
 #   flickering blue   thermostat on, fire out (waiting to relight)
-#   soft red flicker  thermostat off, fire out (dim and slow, unlike the
-#                     fast radio-fault blink)
+#   off               fireplace off
 # "Status light" turns it off entirely; "Status light brightness" scales it.
 
 substitutions:
@@ -69,7 +69,7 @@ interval:
           } else if (fp->runtime_warning()) {
             r = 1; g = 0.45; v = blink(2000) ? 1 : 0;
           } else if (fp->is_lit()) {
-            r = 1; g = 0.35;
+            r = 1; g = fp->get_thermostat_status() != 0 ? 0.35f : 0.0f;
             const float base = 0.35f + 0.65f * fp->get_flame_level() / 6.0f;
             const float flicker = 0.75f + 0.25f * (random_uint32() % 1000) / 1000.0f;
             v = base * flicker;
@@ -80,14 +80,6 @@ interval:
             // Thermostat on, fire out: a calm blue flicker.
             b = 1; g = 0.2;
             v = 0.45f * (0.7f + 0.3f * (random_uint32() % 1000) / 1000.0f);
-          } else {
-            // Everything off: a dim red that drifts slowly, so it never
-            // looks like the fast radio-fault blink.
-            static float drift = 0.5f;
-            drift += ((random_uint32() % 1000) / 1000.0f - 0.5f) * 0.08f;
-            drift = std::max(0.0f, std::min(1.0f, drift));
-            r = 1; g = 0.04;
-            v = 0.12f + 0.13f * drift;
           }
           if (!id(status_light_enabled).state) v = 0;
           v *= id(status_light_brightness).state / 100.0f;
