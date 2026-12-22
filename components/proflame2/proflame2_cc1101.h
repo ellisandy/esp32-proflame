@@ -165,7 +165,8 @@ class ProFlame2Component : public Component,
   uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
   // Bench/test only (packages/flag_test.yaml): set power, thermostat-mode bit
   // and flame together and send one frame. Not used by the normal build.
-  void test_send_state(bool power, bool thermostat, uint8_t flame) {
+  void test_send_state(bool power, bool thermostat, uint8_t flame, int fan = -1) {
+    if (fan >= 0) this->current_state_.fan_level = fan > 6 ? 6 : fan;
     this->current_state_.power = power;
     this->current_state_.thermostat = thermostat;
     this->current_state_.flame_level = flame > 6 ? 6 : flame;
