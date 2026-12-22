@@ -1,0 +1,111 @@
+# Thermostat on the ESP32 (design section 6). Needs a room sensor with
+# id room_temperature (packages/sht40.yaml). Without one, leave this package
+# out and the fireplace is manual only.
+#
+# - Shows up in Home Assistant / HomeKit as a climate entity: Heat or Off.
+# - Setpoint 60-80 °F (15.5-26.5 °C).
+# - Minimum on and off times protect the igniter and valve (default 15 min).
+# - The fan stays where it was set; the flame uses the current flame height.
+# - Any manual change to the fire (on/off or flame height) turns the
+#   thermostat off. So do the runtime limit, emergency off and a lost sensor.
+# - After a restart the thermostat is always Off, like the fire.
+# - Thermostat ignitions do not restart the runtime clock; turning the
+#   thermostat on or changing its setpoint does.
+
+substitutions:
+  thermostat_min_on: 15min
+  thermostat_min_off: 15min
+  thermostat_default_setpoint: "20.5"  # °C (69 °F)
+
+globals:
+  # Set when a manual change hands the fire back to the user, so the
+  # thermostat's own "idle" step doesn't then put the fire out.
+  - id: thermostat_release_fire
+    type: bool
+    initial_value: "false"
+
+climate:
+  - platform: thermostat
+    id: fireplace_thermostat
+    name: "Thermostat"
+    sensor: room_temperature
+    min_heating_run_time: ${thermostat_min_on}
+    min_heating_off_time: ${thermostat_min_off}
+    min_idle_time: ${thermostat_min_off}
+    heat_deadband: 0.5 °C
+    heat_overrun: 0.5 °C
+    visual:
+      min_temperature: 15.5 °C
+      max_temperature: 26.5 °C
+      temperature_step:
+        target_temperature: 0.5
+        current_temperature: 0.1
+    default_preset: Standby
+    on_boot_restore_from: default_preset
+    preset:
+      - name: Standby
+        default_target_temperature_low: ${thermostat_default_setpoint} °C
+        mode: "OFF"
+    heat_action:
+      - lambda: |-
+          auto *fp = id(fireplace);
+          if (std::isnan(id(room_temperature).state)) return;
+          ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
+                   id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
+          fp->set_power(true);
+    idle_action:
+      - lambda: |-
+          auto *fp = id(fireplace);
+          if (id(thermostat_release_fire)) {
+            id(thermostat_release_fire) = false;
+            return;  // the user took over: leave the fire as they set it
+          }
+          if (fp->is_burning()) {
+            ESP_LOGI("thermostat", "Idle: %.1f °C reached setpoint %.1f °C, turning off",
+                     id(room_temperature).state, id(fireplace_thermostat).target_temperature_low);
+            fp->set_power(false);
+          }
+    on_control:
+      - lambda: |-
+          // Turning the thermostat on, or changing its setpoint, is a user
+          // command: it restarts the runtime clock.
+          id(fireplace)->note_user_command();
+          if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT)
+            id(thermostat_release_fire) = false;
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          auto *fp = id(fireplace);
+          auto *th = id(fireplace_thermostat);
+          static uint32_t seen_manual = fp->get_manual_changes();
+          static bool was_burning = false;
+          const bool burning = fp->is_burning();
+          const bool active = th->mode == climate::CLIMATE_MODE_HEAT;
+          bool step_aside = false;
+          const char *why = "";
+          if (fp->get_manual_changes() != seen_manual) {
+            seen_manual = fp->get_manual_changes();
+            if (active) {
+              step_aside = true; why = "manual change";
+              id(thermostat_release_fire) = true;
+            }
+          }
+          // The fire went out while the thermostat wanted heat: runtime
+          // limit, emergency off or a restart. Don't relight on its own.
+          if (active && was_burning && !burning &&
+              th->action == climate::CLIMATE_ACTION_HEATING) {
+            step_aside = true; why = "fire turned off by a safety rule";
+          }
+          was_burning = burning;
+          if (step_aside) {
+            ESP_LOGW("thermostat", "Thermostat off: %s", why);
+            auto call = th->make_call();
+            call.set_mode(climate::CLIMATE_MODE_OFF);
+            call.perform();
+          }
+          uint8_t status = 0;
+          if (th->mode == climate::CLIMATE_MODE_HEAT)
+            status = th->action == climate::CLIMATE_ACTION_HEATING ? 1 : 2;
+          fp->set_thermostat_status(status);

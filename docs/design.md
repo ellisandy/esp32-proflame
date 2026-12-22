@@ -128,6 +128,8 @@ Rules for sending:
 
 ## 6. Thermostat mode
 
+**Built (2026-12-21):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 2min -s thermostat_min_off 2min`). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a lost sensor turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light shows blue while heating and green at setpoint.
+
 ### 6.1 Inputs
 
 - **Primary:** the local SHT40, read every 10 s.

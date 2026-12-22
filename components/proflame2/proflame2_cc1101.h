@@ -154,6 +154,12 @@ class ProFlame2Component : public Component,
     return this->tx_pending_ || this->send_pending_ || this->extra_off_sends_ > 0;
   }
   bool radio_ok() const { return this->radio_ok_; }
+  // Thermostat status for the status light: 0 not in use, 1 heating, 2 at setpoint.
+  void set_thermostat_status(uint8_t s) { this->thermostat_status_ = s; }
+  uint8_t get_thermostat_status() const { return this->thermostat_status_; }
+  // Counts manual flame/power changes, so the thermostat can step aside.
+  void note_manual_change() { this->manual_changes_++; }
+  uint32_t get_manual_changes() const { return this->manual_changes_; }
   bool runtime_warning() const { return this->runtime_warned_ && this->current_state_.power; }
   bool is_pairing() const {
     return this->learn_state_ != LearnState::kIdle && this->learn_state_ != LearnState::kPersisted;
@@ -394,6 +400,8 @@ class ProFlame2Component : public Component,
   bool identity_configured_{false};
   bool identity_warned_{false};
   bool radio_ok_{false};
+  uint8_t thermostat_status_{0};
+  uint32_t manual_changes_{0};
   uint32_t runtime_limit_s_{12 * 3600};
   uint32_t last_user_command_ms_{0};
   bool runtime_warned_{false};

@@ -4,7 +4,7 @@
 #   white             sending a command
 #   cyan blink        pairing a remote
 #   slow amber blink  last 15 minutes before the runtime limit
-#   blue / green      thermostat heating / at setpoint (thermostat: later)
+#   blue / green      thermostat heating / at setpoint
 #   flickering orange burning, brighter at higher flame
 #   slow purple pulse no Wi-Fi
 #   off               fireplace off
@@ -66,6 +66,10 @@ interval:
             g = b = 1; v = blink(1000) ? 1 : 0;
           } else if (fp->runtime_warning()) {
             r = 1; g = 0.45; v = blink(2000) ? 1 : 0;
+          } else if (fp->get_thermostat_status() == 1) {
+            b = 1; g = 0.25; v = 1;
+          } else if (fp->get_thermostat_status() == 2) {
+            g = 1; v = 0.6;
           } else if (fp->is_burning()) {
             r = 1; g = 0.35;
             const float base = 0.35f + 0.65f * fp->get_flame_level() / 6.0f;
