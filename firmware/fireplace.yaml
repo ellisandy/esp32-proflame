@@ -71,7 +71,6 @@ script:
           auto *f = id(fireplace_fan);
           const int level = f->state ? std::max(1, f->speed) : 0;
           if (id(fireplace)->get_fan_level() != level) {
-            id(fireplace)->set_thermostat_flag(false);
             id(fireplace)->note_manual_fan();
             auto call = id(fireplace_fan_level).make_call();
             call.set_value(level);
