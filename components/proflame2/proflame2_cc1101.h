@@ -160,6 +160,9 @@ class ProFlame2Component : public Component,
   // Counts manual flame/power changes, so the thermostat can step aside.
   void note_manual_change() { this->manual_changes_++; }
   uint32_t get_manual_changes() const { return this->manual_changes_; }
+  // Counts manual fan changes: the thermostat then leaves the fan alone.
+  void note_manual_fan() { this->manual_fan_changes_++; }
+  uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
   bool runtime_warning() const { return this->runtime_warned_ && this->current_state_.power; }
   bool is_pairing() const {
     return this->learn_state_ != LearnState::kIdle && this->learn_state_ != LearnState::kPersisted;
@@ -402,6 +405,7 @@ class ProFlame2Component : public Component,
   bool radio_ok_{false};
   uint8_t thermostat_status_{0};
   uint32_t manual_changes_{0};
+  uint32_t manual_fan_changes_{0};
   uint32_t runtime_limit_s_{12 * 3600};
   uint32_t last_user_command_ms_{0};
   bool runtime_warned_{false};
