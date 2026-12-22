@@ -80,8 +80,12 @@ interval:
   - interval: 500ms
     then:
       - lambda: |-
-          // Follow the fan level when it changes elsewhere.
+          // Follow the fan level when it changes elsewhere (only on a change,
+          // so a user's command is never undone before it is written).
           const int level = id(fireplace)->get_fan_level();
+          static int last_level = -1;
+          if (level == last_level) return;
+          last_level = level;
           auto *f = id(fireplace_fan);
           const int shown = f->state ? f->speed : 0;
           if (shown != level) {

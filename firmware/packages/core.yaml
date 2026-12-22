@@ -84,7 +84,7 @@ output:
             }
             return;
           }
-          int level = (int) ceilf(state * 6.0f - 0.001f);
+          int level = (int) lroundf(state * 6.0f);  // 50 % = 3
           level = std::max(1, std::min(6, level));
           if (std::max<int>(1, fp->get_flame_level()) != level) {
             fp->note_manual_change();
@@ -111,11 +111,20 @@ interval:
   - interval: 500ms
     then:
       - lambda: |-
-          // Follow changes made elsewhere (runtime limit, emergency off, boot).
+          // Follow changes made elsewhere (thermostat, runtime limit,
+          // emergency off, boot). Act only when the fire's own state changes:
+          // comparing against the light would undo a user's OFF that the
+          // light has accepted but not yet written.
           auto *fp = id(fireplace);
           auto *ls = id(fireplace_light);
           const bool on = fp->is_burning();
-          const float bri = std::max<int>(1, fp->get_flame_level()) / 6.0f;
+          const int level = std::max<int>(1, fp->get_flame_level());
+          static bool last_on = false;
+          static int last_level = -1;
+          if (on == last_on && level == last_level) return;
+          last_on = on;
+          last_level = level;
+          const float bri = level / 6.0f;
           const bool ls_on = ls->remote_values.is_on();
           const float ls_bri = ls->remote_values.get_brightness();
           if (on != ls_on || (on && fabsf(ls_bri - bri) > 0.01f)) {
