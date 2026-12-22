@@ -12,7 +12,10 @@
 #     "relight margin" below the setpoint  lights again (default 1 °F)
 #   "Thermostat keeps a low flame" off: it shuts off just past the setpoint.
 #   All of these are settings in Home Assistant; no reflash needed.
-# - Minimum on and off times protect the igniter and valve (default 15 min).
+# - Minimum on and off times protect the igniter and valve (default 15 min)
+#   for the thermostat's own switching. A person changing the setpoint or
+#   turning Heat on resets them: it decides 5 s later (so a dragged slider
+#   settles first), never relighting within 1 min of the fire going out.
 #   Turning the thermostat Off puts out a fire it lit at once.
 # - A manual flame or on/off change turns the thermostat off and leaves the
 #   fire as set. A manual fan change keeps your speed until the thermostat is
@@ -24,11 +27,13 @@
 #   runtime clock; turning the thermostat on or changing its setpoint does.
 
 substitutions:
-  thermostat_min_on: 15min
-  thermostat_min_off: 15min
+  thermostat_min_on: "900"   # seconds (15 min); bench tests: -s thermostat_min_on 120
+  thermostat_min_off: "900"  # seconds
   thermostat_default_setpoint: "20.5"  # °C (69 °F)
   thermostat_ramp_f: "2.0"   # °F below the setpoint where the flame starts stepping down
   thermostat_step_s: "60"    # at most one flame/fan step per this many seconds
+  thermostat_settle_s: "5"   # wait after a setpoint change before deciding
+  thermostat_relight_gap_s: "60"  # never relight sooner than this after going out
 
 globals:
   # Set when a manual change hands the fire back to the user, so the
@@ -42,6 +47,11 @@ globals:
     initial_value: "false"
   # When the thermostat last stepped the flame or fan (0 = step at once).
   - id: thermostat_last_step_ms
+    type: uint32_t
+    initial_value: "0"
+
+  # When a person last changed the setpoint or mode (0 = nothing pending).
+  - id: thermostat_user_change_ms
     type: uint32_t
     initial_value: "0"
 
@@ -133,9 +143,9 @@ climate:
     id: fireplace_thermostat
     name: "Thermostat"
     sensor: room_temperature
-    min_heating_run_time: ${thermostat_min_on}
-    min_heating_off_time: ${thermostat_min_off}
-    min_idle_time: ${thermostat_min_off}
+    min_heating_run_time: ${thermostat_min_on}s
+    min_heating_off_time: ${thermostat_min_off}s
+    min_idle_time: ${thermostat_min_off}s
     # Replaced at boot from the margin settings (1 °F and 3 °F by default).
     heat_deadband: 0.55 °C
     heat_overrun: 1.67 °C
@@ -177,6 +187,11 @@ climate:
           // command: it restarts the runtime clock.
           id(fireplace)->note_user_command();
           id(thermostat_last_step_ms) = 0;  // re-step flame for the new setpoint
+          // A person changed it: decide again shortly instead of waiting out
+          // the minimum on/off times (see the interval below).
+          if (x.get_target_temperature_low().has_value() ||
+              (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT))
+            id(thermostat_user_change_ms) = millis() | 1;
           if (x.get_mode().has_value() && *x.get_mode() == climate::CLIMATE_MODE_HEAT)
             id(thermostat_release_fire) = false;
           // Turning the thermostat Off puts out a fire it lit at once: the
@@ -198,7 +213,9 @@ interval:
           static uint32_t seen_manual = fp->get_manual_changes();
           static uint32_t seen_fan = fp->get_manual_fan_changes();
           static bool was_burning = false;
+          static uint32_t went_out_ms = 0;  // 0 = since boot
           const bool burning = fp->is_burning();
+          if (was_burning && !burning) went_out_ms = millis() | 1;
           const bool active = th->mode == climate::CLIMATE_MODE_HEAT;
           bool step_aside = false;
           const char *why = "";
@@ -229,6 +246,32 @@ interval:
             auto call = th->make_call();
             call.set_mode(climate::CLIMATE_MODE_OFF);
             call.perform();
+          }
+
+          // A person changed the setpoint or turned Heat on: once it has
+          // settled, clear the minimum on/off timers and decide now.
+          const uint32_t changed = id(thermostat_user_change_ms);
+          if (changed != 0 && !step_aside) {
+            const uint32_t now = millis();
+            const uint32_t out_since = went_out_ms ? now - went_out_ms : now;
+            if (!active) {
+              id(thermostat_user_change_ms) = 0;
+            } else if (now - changed >= ${thermostat_settle_s} * 1000UL &&
+                       (burning || out_since >= ${thermostat_relight_gap_s} * 1000UL)) {
+              id(thermostat_user_change_ms) = 0;
+              ESP_LOGI("thermostat", "Setpoint changed: deciding now (room %.1f °C, setpoint %.1f °C)",
+                       id(room_temperature).state, th->target_temperature_low);
+              // Shrinking a running timer to 1 s ends it at once; the
+              // durations go straight back, so timers started now (say,
+              // the minimum on-time after this ignition) run in full.
+              th->set_idle_minimum_time_in_sec(1);
+              th->set_heating_minimum_off_time_in_sec(1);
+              th->set_heating_minimum_run_time_in_sec(1);
+              th->refresh();
+              th->set_idle_minimum_time_in_sec(${thermostat_min_off});
+              th->set_heating_minimum_off_time_in_sec(${thermostat_min_off});
+              th->set_heating_minimum_run_time_in_sec(${thermostat_min_on});
+            }
           }
 
           // Flame and fan while the thermostat has the fire lit. These go
