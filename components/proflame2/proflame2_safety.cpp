@@ -111,6 +111,9 @@ void ProFlame2Component::set_runtime_limit_from_user(float hours) {
 
 void ProFlame2Component::safety_off(const char *reason) {
   ESP_LOGW(TAG, "Safety OFF: %s", reason);
+  // A safety OFF is always a plain manual OFF: with the thermostat-mode bit
+  // set the receiver reads the flame as a heat request and keeps burning.
+  this->current_state_.thermostat = false;
   if (this->current_state_.power) {
     this->set_power(false);  // queues a send
   } else {

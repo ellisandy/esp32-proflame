@@ -163,6 +163,15 @@ class ProFlame2Component : public Component,
   // Counts manual fan changes: the thermostat then leaves the fan alone.
   void note_manual_fan() { this->manual_fan_changes_++; }
   uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
+  // Bench/test only (packages/flag_test.yaml): set power, thermostat-mode bit
+  // and flame together and send one frame. Not used by the normal build.
+  void test_send_state(bool power, bool thermostat, uint8_t flame) {
+    this->current_state_.power = power;
+    this->current_state_.thermostat = thermostat;
+    this->current_state_.flame_level = flame > 6 ? 6 : flame;
+    this->buffer_dirty_ = true;
+    this->queue_send();
+  }
   bool runtime_warning() const { return this->runtime_warned_ && this->current_state_.power; }
   bool is_pairing() const {
     return this->learn_state_ != LearnState::kIdle && this->learn_state_ != LearnState::kPersisted;

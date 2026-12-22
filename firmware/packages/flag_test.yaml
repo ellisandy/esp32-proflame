@@ -1,0 +1,57 @@
+# TEST ONLY: thermostat-mode bit experiment (2026-12-22). Never in the normal
+# build; include from a git-ignored *.local.yaml for one session, then flash
+# the normal build back. Use with the thermostat Off and someone at the
+# fireplace holding the original remote.
+#
+# Buttons, pressed in order. Fan unchanged throughout. The fire counts as
+# burning (power bit set) until step 5, so the runtime limit still applies.
+# Step 5 is a plain OFF with the usual safety repeats; it is sent by itself
+# 10 minutes after step 1 if nobody presses it.
+
+script:
+  - id: flag_test_deadman
+    mode: restart
+    then:
+      - delay: 10min
+      - lambda: |-
+          ESP_LOGW("flagtest", "10 minutes since step 1: sending plain OFF");
+          id(fireplace)->safety_off("flag test timeout");
+
+button:
+  - platform: template
+    name: "Flag test 1: mode 03, flame 6"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          ESP_LOGW("flagtest", "Step 1: cmd1 power+thermostat, flame 6");
+          id(fireplace)->test_send_state(true, true, 6);
+      - script.execute: flag_test_deadman
+  - platform: template
+    name: "Flag test 2: mode 03, flame 4"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          ESP_LOGW("flagtest", "Step 2: cmd1 power+thermostat, flame 4");
+          id(fireplace)->test_send_state(true, true, 4);
+  - platform: template
+    name: "Flag test 3: mode 03, flame 2"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          ESP_LOGW("flagtest", "Step 3: cmd1 power+thermostat, flame 2");
+          id(fireplace)->test_send_state(true, true, 2);
+  - platform: template
+    name: "Flag test 4: mode 03, flame 0"
+    entity_category: config
+    on_press:
+      - lambda: |-
+          ESP_LOGW("flagtest", "Step 4: cmd1 power+thermostat, flame 0");
+          id(fireplace)->test_send_state(true, true, 0);
+  - platform: template
+    name: "Flag test 5: plain OFF"
+    entity_category: config
+    on_press:
+      - script.stop: flag_test_deadman
+      - lambda: |-
+          ESP_LOGW("flagtest", "Step 5: plain OFF");
+          id(fireplace)->safety_off("flag test step 5");
