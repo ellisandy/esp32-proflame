@@ -4,9 +4,11 @@
 #
 # - Shows up in Home Assistant / HomeKit as a climate entity: Heat or Off.
 # - Setpoint 60-80 °F (15.5-26.5 °C).
+# - Follows the room temperature averaged over ~2 min ("Room temperature
+#   (smoothed)"), so wobbles and short furnace blasts don't move the fire.
 # - Heats fast, then keeps a low flame for looks:
-#     more than 2 °F below the setpoint   full flame, "heating fan" speed
-#     within 2 °F                          flame steps down
+#     more than the band below setpoint    full flame, "heating fan" speed
+#     within the band (default 1 °F)       flame steps down, only on a clear change
 #     at or above the setpoint             lowest flame, "low flame fan" speed
 #     "shutoff margin" above the setpoint  fire off (default 3 °F)
 #     "relight margin" below the setpoint  lights again (default 1 °F)
@@ -30,7 +32,6 @@ substitutions:
   thermostat_min_on: "900"   # seconds (15 min); bench tests: -s thermostat_min_on 120
   thermostat_min_off: "900"  # seconds
   thermostat_default_setpoint: "20.5"  # °C (69 °F)
-  thermostat_ramp_f: "2.0"   # °F below the setpoint where the flame starts stepping down
   thermostat_step_s: "60"    # at most one flame/fan step per this many seconds
   thermostat_settle_s: "5"   # wait after a setpoint change before deciding
   thermostat_relight_gap_s: "60"  # never relight sooner than this after going out
@@ -116,6 +117,18 @@ number:
     on_value:
       - script.execute: thermostat_apply_margins
   - platform: template
+    id: thermostat_band
+    name: "Thermostat step-down band"
+    icon: mdi:fire-circle
+    entity_category: config
+    unit_of_measurement: "°F"
+    min_value: 0.5
+    max_value: 4
+    step: 0.5
+    initial_value: 1
+    restore_value: true
+    optimistic: true
+  - platform: template
     id: thermostat_heat_fan
     name: "Thermostat heating fan"
     icon: mdi:fan
@@ -138,11 +151,26 @@ number:
     restore_value: true
     optimistic: true
 
+sensor:
+  # Room temperature averaged over about 2 minutes (12 readings at 10 s):
+  # the thermostat and its flame steps follow this, so a wobble or a short
+  # blast of furnace air doesn't move the fire.
+  - platform: copy
+    source_id: room_temperature
+    id: room_temperature_smoothed
+    name: "Room temperature (smoothed)"
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    filters:
+      - sliding_window_moving_average:
+          window_size: 12
+          send_every: 1
+
 climate:
   - platform: thermostat
     id: fireplace_thermostat
     name: "Thermostat"
-    sensor: room_temperature
+    sensor: room_temperature_smoothed
     min_heating_run_time: ${thermostat_min_on}s
     min_heating_off_time: ${thermostat_min_off}s
     min_idle_time: ${thermostat_min_off}s
@@ -164,9 +192,9 @@ climate:
     heat_action:
       - lambda: |-
           auto *fp = id(fireplace);
-          if (std::isnan(id(room_temperature).state)) return;
+          if (std::isnan(id(room_temperature_smoothed).state)) return;
           ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
-                   id(room_temperature).state, id(fireplace_thermostat).target_temperature);
+                   id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
           id(thermostat_last_step_ms) = 0;  // set flame and fan at once
           fp->set_power(true);
     idle_action:
@@ -178,7 +206,7 @@ climate:
           }
           if (fp->is_burning()) {
             ESP_LOGI("thermostat", "Idle: %.1f °C is past setpoint %.1f °C, turning off",
-                     id(room_temperature).state, id(fireplace_thermostat).target_temperature);
+                     id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
             fp->set_power(false);
           }
     on_control:
@@ -261,7 +289,7 @@ interval:
                        (burning || out_since >= ${thermostat_relight_gap_s} * 1000UL)) {
               id(thermostat_user_change_ms) = 0;
               ESP_LOGI("thermostat", "Setpoint changed: deciding now (room %.1f °C, setpoint %.1f °C)",
-                       id(room_temperature).state, th->target_temperature);
+                       id(room_temperature_smoothed).state, th->target_temperature);
               // Shrinking a running timer to 1 s ends it at once; the
               // durations go straight back, so timers started now (say,
               // the minimum on-time after this ignition) run in full.
@@ -278,18 +306,23 @@ interval:
           // Flame and fan while the thermostat has the fire lit. These go
           // straight to the controller: not manual changes, and they don't
           // restart the runtime clock.
-          const float t = id(room_temperature).state;
+          const float t = id(room_temperature_smoothed).state;
           if (active && !step_aside && burning && !fp->is_sending() &&
               th->action == climate::CLIMATE_ACTION_HEATING && !std::isnan(t)) {
             const uint32_t now = millis();
             const uint32_t last = id(thermostat_last_step_ms);
             if (last == 0 || now - last >= ${thermostat_step_s} * 1000UL) {
               const float below_f = (th->target_temperature - t) * 9.0f / 5.0f;
-              const float ramp = ${thermostat_ramp_f};
-              int flame;
-              if (below_f >= ramp) flame = 6;
-              else if (below_f <= 0) flame = 1;
-              else flame = 1 + (int) lroundf(5.0f * below_f / ramp);
+              // Full flame until within the band, then down to 1 at the
+              // setpoint. Hold the current flame unless the reading is
+              // clearly (0.15 °F, on the smoothed reading) past the next step, so it doesn't bounce.
+              const float ramp = std::max(0.5f, id(thermostat_band).state);
+              const float ideal = std::max(1.0f, std::min(6.0f, 1.0f + 5.0f * below_f / ramp));
+              const int cur = std::max<int>(1, fp->get_flame_level());
+              const float hold = 0.5f + 0.15f * 5.0f / ramp;
+              int flame = cur;
+              if (last == 0 || fabsf(ideal - cur) > hold)
+                flame = (int) lroundf(ideal);
               const int hi = (int) id(thermostat_heat_fan).state;
               const int lo = (int) id(thermostat_low_fan).state;
               const int fan = (int) lroundf(lo + (hi - lo) * (flame - 1) / 5.0f);
