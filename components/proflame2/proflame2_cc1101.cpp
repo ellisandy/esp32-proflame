@@ -564,6 +564,7 @@ void ProFlame2Component::start_tx_(const uint8_t *data, size_t len) {
   if (len == 0 || len > sizeof(this->tx_buf_)) {
     ESP_LOGE(TAG, "TX buffer size invalid: %u", static_cast<unsigned>(len));
     this->tx_state_ = TX_ERROR;
+    this->tx_errors_in_row_++;  // esp32-proflame: radio problem signal
     return;
   }
   ESP_LOGD(TAG, "TX start request: len=%u", static_cast<unsigned>(len));
@@ -638,6 +639,7 @@ void ProFlame2Component::service_tx_() {
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
     this->tx_state_ = TX_ERROR;
+    this->tx_errors_in_row_++;  // esp32-proflame: radio problem signal
     this->tx_repeat_left_ = 0;
     // Re-queue: current_state_ already holds the user's intent; the recovery
     // branch in loop() will retry once MIN_TRANSMISSION_INTERVAL elapses.
@@ -653,6 +655,7 @@ void ProFlame2Component::service_tx_() {
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
     this->tx_state_ = TX_ERROR;
+    this->tx_errors_in_row_++;  // esp32-proflame: radio problem signal
     this->tx_repeat_left_ = 0;
     this->send_pending_ = true;
     this->buffer_dirty_ = true;
@@ -689,6 +692,7 @@ void ProFlame2Component::service_tx_() {
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
     this->tx_state_ = TX_IDLE;
+    this->tx_errors_in_row_ = 0;  // esp32-proflame: radio problem signal
     ESP_LOGD(TAG, "TX done: pos=%u len=%u", static_cast<unsigned>(this->tx_pos_),
              static_cast<unsigned>(this->tx_len_));
 
@@ -1036,7 +1040,8 @@ bool ProFlame2Component::load_learned_state_() {
   this->ecc_c2_ = blob.c2 & 0x0F;
   this->ecc_d2_ = blob.d2 & 0x0F;
   this->config_source_ = ConfigSource::kNvsLearned;
-  ESP_LOGI(TAG,
+  // esp32-proflame: DEBUG, not INFO: the serial must not reach network logs.
+  ESP_LOGD(TAG,
            "Loaded learned state from NVS: serial=0x%06X c1=0x%X d1=0x%X "
            "c2=0x%X d2=0x%X",
            this->serial_number_, this->ecc_c1_, this->ecc_d1_, this->ecc_c2_,

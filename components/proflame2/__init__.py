@@ -1,6 +1,7 @@
 import esphome.codegen as cg
 import esphome.config_validation as cv
 from esphome.components import (
+    binary_sensor,
     spi,
     switch,
     number,
@@ -14,14 +15,18 @@ from esphome.const import (
     CONF_CS_PIN,
     CONF_OUTPUT_ID,
     ENTITY_CATEGORY_CONFIG,
+    DEVICE_CLASS_PROBLEM,
     ENTITY_CATEGORY_DIAGNOSTIC,
+    STATE_CLASS_TOTAL_INCREASING,
     STATE_CLASS_MEASUREMENT,
     UNIT_MINUTE,
 )
 from esphome import pins
 
 DEPENDENCIES = ["spi"]
-AUTO_LOAD = ["switch", "number", "button", "light", "sensor", "text_sensor"]
+AUTO_LOAD = [
+    "binary_sensor", "switch", "number", "button", "light", "sensor", "text_sensor"
+]
 
 proflame2_ns = cg.esphome_ns.namespace("proflame2")
 ProFlame2Component = proflame2_ns.class_(
@@ -67,6 +72,9 @@ CONF_RUNTIME_LIMIT = "runtime_limit"
 CONF_RUNTIME_LIMIT_NUMBER = "runtime_limit_number"
 CONF_REMAINING_RUNTIME = "remaining_runtime"
 CONF_LAST_OFF_REASON = "last_off_reason"
+# esp32-proflame: monitoring signals.
+CONF_RADIO_PROBLEM = "radio_problem"
+CONF_RUNTIME_LIMIT_CUTOFFS = "runtime_limit_cutoffs"
 CONF_EXTEND = "extend"
 CONF_EMERGENCY_OFF = "emergency_off"
 CONF_DEFAULTS = "defaults"
@@ -183,6 +191,21 @@ CONFIG_SCHEMA = cv.Schema(
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             icon="mdi:information-outline",
         ),
+        # esp32-proflame: on when the radio did not keep its settings at start
+        # or the last transmissions failed (see radio_problem_ in the header).
+        cv.Optional(CONF_RADIO_PROBLEM): binary_sensor.binary_sensor_schema(
+            device_class=DEVICE_CLASS_PROBLEM,
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            icon="mdi:radio-tower",
+        ),
+        # esp32-proflame: how many times the runtime limit turned the fire off
+        # since the controller started. Counts up; restarts at 0 on reboot.
+        cv.Optional(CONF_RUNTIME_LIMIT_CUTOFFS): sensor.sensor_schema(
+            accuracy_decimals=0,
+            state_class=STATE_CLASS_TOTAL_INCREASING,
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            icon="mdi:timer-off-outline",
+        ),
         cv.Optional(CONF_EXTEND): button.button_schema(
             ProFlame2ExtendButton, icon="mdi:timer-plus-outline"
         ),
@@ -286,6 +309,12 @@ async def to_code(config):
     if CONF_LAST_OFF_REASON in config:
         ts = await text_sensor.new_text_sensor(config[CONF_LAST_OFF_REASON])
         cg.add(var.set_last_off_reason_sensor(ts))
+    if CONF_RADIO_PROBLEM in config:
+        bs = await binary_sensor.new_binary_sensor(config[CONF_RADIO_PROBLEM])
+        cg.add(var.set_radio_problem_sensor(bs))
+    if CONF_RUNTIME_LIMIT_CUTOFFS in config:
+        s = await sensor.new_sensor(config[CONF_RUNTIME_LIMIT_CUTOFFS])
+        cg.add(var.set_runtime_limit_cutoffs_sensor(s))
     if CONF_EXTEND in config:
         await _add_button(var, config[CONF_EXTEND])
     if CONF_EMERGENCY_OFF in config:

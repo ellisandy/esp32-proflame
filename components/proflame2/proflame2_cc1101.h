@@ -12,6 +12,7 @@
 #include "esphome/components/light/light_state.h"
 #include "esphome/components/number/number.h"
 #include "esphome/components/text_sensor/text_sensor.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"  // esp32-proflame
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/core/preferences.h"
 #include "proflame2_cc1101_regs.h"
@@ -127,6 +128,14 @@ class ProFlame2Component : public Component,
   void set_runtime_limit_number(number::Number *n) { this->runtime_limit_number_ = n; }
   void set_remaining_runtime_sensor(sensor::Sensor *s) { this->remaining_runtime_sensor_ = s; }
   void set_last_off_reason_sensor(text_sensor::TextSensor *t) { this->last_off_reason_sensor_ = t; }
+  // esp32-proflame: monitoring signals.
+  void set_radio_problem_sensor(binary_sensor::BinarySensor *b) { this->radio_problem_sensor_ = b; }
+  void set_runtime_limit_cutoffs_sensor(sensor::Sensor *s) { this->runtime_limit_cutoffs_sensor_ = s; }
+  // True when the radio did not keep its settings at start, or the last
+  // kRadioProblemTxErrors transmissions in a row ended in a TX error/timeout.
+  bool radio_problem() const {
+    return !this->radio_ok_ || this->tx_errors_in_row_ >= kRadioProblemTxErrors;
+  }
   // Values sent for features without an entity (not fitted), and the
   // starting values for the others. Default: the original remote's baseline.
   void set_defaults(uint8_t flame, uint8_t fan, uint8_t light, bool secondary,
@@ -399,6 +408,13 @@ class ProFlame2Component : public Component,
   number::Number *runtime_limit_number_{nullptr};
   sensor::Sensor *remaining_runtime_sensor_{nullptr};
   text_sensor::TextSensor *last_off_reason_sensor_{nullptr};
+  // esp32-proflame: monitoring signals.
+  static constexpr uint8_t kRadioProblemTxErrors = 3;
+  binary_sensor::BinarySensor *radio_problem_sensor_{nullptr};
+  sensor::Sensor *runtime_limit_cutoffs_sensor_{nullptr};
+  uint8_t tx_errors_in_row_{0};
+  uint32_t runtime_limit_cutoffs_{0};
+  void publish_monitoring_();
 
   // Non-blocking TX state machine
   void start_tx_(const uint8_t *data, size_t len);

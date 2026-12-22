@@ -76,6 +76,16 @@ void ProFlame2Component::publish_initial_states_() {
   if (this->runtime_limit_number_)
     this->runtime_limit_number_->publish_state(this->runtime_limit_s_ / 3600.0f);
   if (this->remaining_runtime_sensor_) this->remaining_runtime_sensor_->publish_state(0);
+  if (this->runtime_limit_cutoffs_sensor_) this->runtime_limit_cutoffs_sensor_->publish_state(0);
+}
+
+// Monitoring signals: the radio problem flag, published when it changes.
+void ProFlame2Component::publish_monitoring_() {
+  if (this->radio_problem_sensor_ != nullptr && this->spi_ready_) {
+    const bool problem = this->radio_problem();
+    if (!this->radio_problem_sensor_->has_state() || this->radio_problem_sensor_->state != problem)
+      this->radio_problem_sensor_->publish_state(problem);
+  }
 }
 
 void ProFlame2Component::publish_off_reason_(const char *reason) {
@@ -167,6 +177,9 @@ void ProFlame2Component::safety_loop_() {
     const uint32_t elapsed = now - this->last_user_command_ms_;
     if (elapsed >= limit_ms) {
       this->safety_off("runtime limit reached");
+      this->runtime_limit_cutoffs_++;
+      if (this->runtime_limit_cutoffs_sensor_ != nullptr)
+        this->runtime_limit_cutoffs_sensor_->publish_state(this->runtime_limit_cutoffs_);
     } else {
       remaining_ms = limit_ms - elapsed;
       if (remaining_ms <= kWarnBeforeLimitMs && !this->runtime_warned_) {
@@ -185,6 +198,8 @@ void ProFlame2Component::safety_loop_() {
       minutes = this->runtime_limit_s_ == 0 ? NAN : remaining_ms / 60000.0f;
     this->remaining_runtime_sensor_->publish_state(minutes);
   }
+
+  this->publish_monitoring_();
 
   if (now - this->last_save_check_ms_ >= kSaveCheckMs) {
     this->last_save_check_ms_ = now;

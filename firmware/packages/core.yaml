@@ -34,6 +34,13 @@ proflame2:
     name: "Runtime remaining"
   last_off_reason:
     name: "Last automatic off"
+  # Monitoring signals (also useful without the monitoring package).
+  radio_problem:
+    id: radio_problem
+    name: "Radio problem"
+  runtime_limit_cutoffs:
+    id: runtime_limit_cutoffs
+    name: "Runtime limit cutoffs"
   extend:
     name: "Extend runtime"
   emergency_off:
