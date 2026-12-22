@@ -139,7 +139,7 @@ Rules for sending:
 - Any fan change inside the mode **beeps**: fan up, fan down, and fan together with a flame change.
 - Repeat with the fan preset (fan 6 sent with the fire off: nothing happens, no beep): mode + flame 6 beeps and lights, the fan starts ~5 min later once the firebox warms; mode + flame 0 puts the fire out silently and the fan keeps running; the plain OFF afterwards beeps and stops the fan.
 So a quiet thermostat enters the mode once (one beep when Heat is chosen), lights, steps and turns off with the flame alone, and never touches the fan while it runs.
-Safety OFFs always clear the bit and send a plain manual OFF. The normal build never sets the bit; `firmware/packages/flag_test.yaml` holds the test buttons.
+Safety OFFs always clear the bit and send a plain manual OFF. Since 2026-12-22 the normal build's thermostat uses this mode (quiet thermostat, see `firmware/packages/thermostat.yaml`); every person's command and every safety OFF is plain. `firmware/packages/flag_test.yaml` holds the test buttons.
 
 ### 6.1 Inputs
 
