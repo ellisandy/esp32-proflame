@@ -18,7 +18,7 @@ external_components:
   - source:
       type: local
       path: ../components
-    components: [proflame2]
+    components: [proflame2, fireplace_page]
 
 packages:
   board: !include boards/esp32s3-cc1101.yaml
@@ -27,7 +27,17 @@ packages:
   status_light: !include packages/status_light.yaml  # board RGB LED
   room_sensor: !include packages/sht40.yaml  # SHT40 on I2C
   thermostat: !include packages/thermostat.yaml  # needs room_sensor
+  web_page: !include packages/web_page.yaml  # the device's own web page
   # monitoring: !include packages/monitoring.yaml
+
+# Data for the web page. Without the web_page package, delete this block too.
+fireplace_page:
+  temperature: room_temperature  # delete this line if you have no room sensor
+  # Your own name and logo in the page's header (optional):
+  # brand:
+  #   name: "YOUR HOUSE"
+  #   tagline: "SECOND LINE"
+  #   logo: my-logo.local.svg  # drawn in orange; use fill="currentColor"
 
 proflame2:
   # Leave serial_number out and use "Pair remote" instead, or put your

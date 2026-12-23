@@ -325,8 +325,14 @@ Limits to be honest about:
 
 ### 9.7 Device web page (Jack, 2026-12-17: "friendly for mobile or a laptop")
 
-- First build: ESPHome's standard page (`web_server` version 3), which works on a phone and a laptop but is a generic list of controls.
-- Next: our own fireplace page, served from the device itself (no internet needed, embedded in the firmware with `web_server: js_include`). Big **On/Off**, flame and fan sliders, the runtime countdown with **Extend**, a clearly separate **Emergency off**, current temperature and setpoint when a sensor is fitted, and settings (runtime limit, fitted features, minimum times, pairing) behind a Settings section. Layout adapts from phone to laptop; large touch targets; works in light and dark mode.
+- First build: ESPHome's standard page (`web_server` version 3), a generic list of controls. Leave out `packages/web_page.yaml` and the `fireplace_page:` block to keep it.
+- **Built 2026-12-23, not yet run on a board:** our own fireplace page, served from the device itself (no internet needed, embedded in the firmware with `web_server: js_include`; files in `firmware/web/`). Big **On/Off**, flame and fan sliders, the runtime countdown with **Extend**, a clearly separate **Emergency off**, current temperature and setpoint when a sensor is fitted, and settings (runtime limit, fitted features, minimum times, pairing) behind a Settings section. Layout adapts from phone to laptop; large touch targets; works in light and dark mode.
+- **Turn off** and **Emergency off** also turn the thermostat off, so it can't relight a fire someone just put out. With the fire out, the flame buttons only choose the flame for **Light the fire**; they never light it.
+- The page says it shows the last command sent, because the fireplace can't report back.
+- `components/fireplace_page` keeps 24 hours of room temperature and flame in RAM (5-minute steps, empty after a restart) and serves them at `/fireplace.json`, behind the same login as the page. It isn't an entity, so it adds nothing to Home Assistant or Prometheus.
+- The header shows the device's friendly name. An owner's own name and logo are an optional `brand:` setting, kept in their private config.
+- The page has no log view; use `esphome logs` or the monitoring package.
+- Temperatures on the page are in °F, like the thermostat settings.
 
 ### 9.8 Status light (Jack, 2026-12-17: "Build it like you described")
 
