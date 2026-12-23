@@ -18,7 +18,7 @@ external_components:
   - source:
       type: local
       path: ../components
-    components: [proflame2, fireplace_page]
+    components: [proflame2, fireplace_page, web_access]
 
 packages:
   board: !include boards/esp32s3-cc1101.yaml
@@ -38,6 +38,14 @@ fireplace_page:
   #   name: "YOUR HOUSE"
   #   tagline: "SECOND LINE"
   #   logo: my-logo.local.svg  # drawn in orange; use fill="currentColor"
+
+# Optional: let only these addresses use the web page and /metrics, for
+# example a reverse proxy in front of it. Everyone else gets 403. The setup
+# hotspot, Home Assistant and OTA updates keep working. Check the page through
+# the proxy before you turn this on.
+# web_access:
+#   allowed_ips:
+#     - 192.0.2.10
 
 proflame2:
   # Leave serial_number out and use "Pair remote" instead, or put your

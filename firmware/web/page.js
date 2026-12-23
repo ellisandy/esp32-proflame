@@ -153,9 +153,23 @@
     render();
   }
 
+  // A reverse proxy with its own login answers with a redirect to its sign-in
+  // page once that login has run out. The controller itself never redirects.
+  // The open event stream hides this: the page looks live, but no command,
+  // OFF included, gets through. Reloading brings the sign-in page up.
+  let signedOut = false;
+  function askSignIn() {
+    if (signedOut) return;
+    signedOut = true;
+    render();
+    setTimeout(() => location.reload(), 4000);
+  }
+  const redirected = (r) => r.type === 'opaqueredirect';
+
   async function loadHistory() {
     try {
-      const r = await fetch('/fireplace.json');
+      const r = await fetch('/fireplace.json', { redirect: 'manual' });
+      if (redirected(r)) return askSignIn();
       if (!r.ok) return;
       const d = await r.json(), end = Date.now() - d.age * 1000, n = d.temperature.length;
       // Keep the numbers as sent: the sensor's unit may not be known yet.
@@ -203,13 +217,14 @@
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000);
     let ok = false;
     try {
-      const r = await fetch(url, { method: 'POST', body: new URLSearchParams(), signal: stop.signal });
+      const r = await fetch(url, { method: 'POST', body: new URLSearchParams(), signal: stop.signal, redirect: 'manual' });
+      if (redirected(r)) askSignIn();
       if (!r.ok) throw new Error(r.status);
       ok = true;
       if (done) toast(done);
     } catch (e) {
       delete pending[key];
-      toast('That didn’t reach the controller. Try again.');
+      toast(signedOut ? 'Not sent: your sign-in ran out.' : 'That didn’t reach the controller. Try again.');
     }
     clearTimeout(timer);
     render();
@@ -225,12 +240,13 @@
   // Off always goes out, whatever the page believes. The thermostat has to
   // stop too: with the fire out at its set temperature it would relight.
   const FAILED = 'OFF didn’t reach the controller. Use the original remote if the fire is still lit.';
+  const SIGNED_OUT = 'OFF was not sent: your sign-in ran out. Sign in and press it again, or use the original remote.';
   let offCheck;
   async function off(press) {
     const jobs = [press()];
     if (has(THERMOSTAT)) jobs.push(post(THERMOSTAT, 'set?mode=OFF'));
     clearTimeout(offCheck);
-    if ((await Promise.all(jobs)).includes(false)) return toast(FAILED);
+    if ((await Promise.all(jobs)).includes(false)) return toast(signedOut ? SIGNED_OUT : FAILED);
     toast('OFF sent. Check that the fire is out.');
     offCheck = setTimeout(() => { if (lit() || heat()) toast('The controller still shows the fire or thermostat on. Try Emergency off.'); }, 5000);
   }
@@ -338,6 +354,7 @@
 
   // ---- Drawing ----
   function headline() {
+    if (signedOut) return ['Sign in again', 'Your sign-in ran out, so commands don’t reach the controller. Opening the sign-in page.'];
     if (!lastSeen) return Date.now() - opened > 10e3 ? ['Can’t reach the controller', 'Check that it has power and Wi-Fi. Use the original remote until it’s back.']
       : ['Connecting', 'Waiting for the controller to answer.'];
     if (isLost()) return ['Can’t reach the controller', `Last heard at ${clock(lastSeen)}. The fire may have changed since. Use the original remote until it’s back.`];
@@ -485,7 +502,13 @@
     render();
     if (isLost() && Date.now() - opened > 15e3) connect();
   }, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && isLost()) connect(); });
+  // Asked for while someone is looking: refreshes the chart, keeps a proxy's
+  // sign-in from running out, and notices when it has.
+  setInterval(() => { if (!document.hidden) loadHistory(); }, 5 * 60e3);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (isLost()) connect(); else loadHistory();
+  });
   render();
   connect();
 }
