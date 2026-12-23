@@ -5,6 +5,10 @@
 substitutions:
   i2c_sda_pin: GPIO8
   i2c_scl_pin: GPIO18
+  # Starting value of "Room temperature offset"; change it in Home
+  # Assistant afterwards. A sensor inside a closed case reads a few degrees
+  # high from the board's own heat.
+  room_temperature_offset_f: "0"
 
 i2c:
   id: sensor_bus
@@ -22,7 +26,26 @@ sensor:
       id: room_temperature
       name: "Room temperature"
       accuracy_decimals: 1
+      # "Room temperature offset" (in °F) is added to every reading, so a
+      # sensor warmed by the case can be matched to a thermometer nearby.
+      filters:
+        - lambda: return x + id(room_temperature_offset).state * 5.0f / 9.0f;
     humidity:
       id: room_humidity
       name: "Room humidity"
       accuracy_decimals: 0
+
+number:
+  - platform: template
+    id: room_temperature_offset
+    name: "Room temperature offset"
+    icon: mdi:thermometer-plus
+    entity_category: config
+    unit_of_measurement: "°F"
+    min_value: -10
+    max_value: 5
+    step: 0.1
+    initial_value: ${room_temperature_offset_f}
+    restore_value: true
+    optimistic: true
+    mode: box
