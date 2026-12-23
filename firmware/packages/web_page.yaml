@@ -1,0 +1,11 @@
+# The controller's own web page instead of ESPHome's standard one. Optional.
+# Served by the device itself, so it works without the internet; same login
+# as before (packages/network.yaml). Needs the fireplace_page: block in your
+# main YAML for the 24-hour chart. The files are ../web/page.css and page.js,
+# given relative to the main YAML.
+
+web_server:
+  css_url: ""
+  js_url: ""
+  css_include: web/page.css
+  js_include: web/page.js

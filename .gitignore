@@ -17,6 +17,7 @@ private/
 
 # esp32-proflame: private per-house builds
 firmware/*.local.yaml
+firmware/*.local.svg
 # editor swap files (may hold secrets)
 *.swp
 *.swo
