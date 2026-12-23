@@ -141,6 +141,8 @@ Rules for sending:
 So a quiet thermostat enters the mode once (one beep when Heat is chosen), lights, steps and turns off with the flame alone, and never touches the fan while it runs.
 Safety OFFs always clear the bit and send a plain manual OFF. Since 2026-12-22 the normal build's thermostat uses this mode (quiet thermostat, see `firmware/packages/thermostat.yaml`); every person's command and every safety OFF is plain. `firmware/packages/flag_test.yaml` holds the test buttons.
 
+On the night of 2026-12-22/23 the fire went out by itself after about nine hours with nothing sent, while the controller still had it lit at flame 6. The fireplace may stop after a long silence, as some remotes resend every few minutes. The thermostat now resends its unchanged command after "Thermostat resend interval" minutes with nothing sent (0 = never), only while the fireplace is in thermostat mode, never after an OFF, and without restarting the runtime clock. Tested 2026-12-23: repeated thermostat-mode commands, sent every minute while lit at flame 6, are silent.
+
 ### 6.1 Inputs
 
 - **Primary:** the local SHT40, read every 10 s.
