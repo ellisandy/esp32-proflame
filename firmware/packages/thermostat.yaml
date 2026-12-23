@@ -31,7 +31,7 @@
 #   fire as set (sent as a plain command). A manual fan change beeps and
 #   keeps your speed; the thermostat carries on.
 # - The runtime limit, emergency off and a lost sensor turn the thermostat
-#   off, and the fire stays out.
+#   off, and the fire stays out, whether it was heating or idle at the time.
 # - After a restart the thermostat is always Off, like the fire.
 # - The thermostat's own ignitions and flame steps do not restart the
 #   runtime clock; turning the thermostat on or changing its setpoint does.
@@ -267,6 +267,7 @@ interval:
           auto *fp = id(fireplace);
           auto *th = id(fireplace_thermostat);
           static uint32_t seen_manual = fp->get_manual_changes();
+          static uint32_t seen_safety = fp->get_safety_offs();
           static uint32_t seen_fan = fp->get_manual_fan_changes();
           static bool was_burning = false;
           static bool was_lit = false;
@@ -278,13 +279,18 @@ interval:
           const bool active = th->mode == climate::CLIMATE_MODE_HEAT;
           bool step_aside = false;
           const char *why = "";
-          if (fp->get_manual_changes() != seen_manual) {
-            seen_manual = fp->get_manual_changes();
-            if (active) {
-              step_aside = true; why = "manual change";
-              id(thermostat_release_fire) = true;
-            }
+          // A person's flame/on-off command or any safety OFF (emergency off,
+          // runtime limit, restart) turns the thermostat Off, whether it was
+          // heating or idle: see thermostat_rules.h.
+          if (const char *r = esphome::proflame2::thermostat_step_aside_reason(
+                  active, th->action == climate::CLIMATE_ACTION_HEATING,
+                  fp->get_manual_changes(), seen_manual, fp->get_safety_offs(), seen_safety,
+                  was_burning, burning)) {
+            step_aside = true; why = r;
+            if (fp->get_manual_changes() != seen_manual) id(thermostat_release_fire) = true;
           }
+          seen_manual = fp->get_manual_changes();
+          seen_safety = fp->get_safety_offs();
           if (fp->get_manual_fan_changes() != seen_fan) {
             seen_fan = fp->get_manual_fan_changes();
             if (active && !id(thermostat_fan_override)) {
@@ -293,12 +299,6 @@ interval:
             }
           }
           if (!active) id(thermostat_fan_override) = false;
-          // The fire went out while the thermostat wanted heat: runtime
-          // limit, emergency off or a restart. Don't relight on its own.
-          if (active && was_burning && !burning &&
-              th->action == climate::CLIMATE_ACTION_HEATING) {
-            step_aside = true; why = "fire turned off by a safety rule";
-          }
           was_burning = burning;
           if (step_aside) {
             ESP_LOGW("thermostat", "Thermostat off: %s", why);
