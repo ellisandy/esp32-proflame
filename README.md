@@ -12,6 +12,7 @@ A replacement controller for Proflame 2 gas fireplaces (MIT licence, meant for a
 
 - `components/proflame2/`: the ESPHome component. Started as a copy of [proflame2-esp](https://github.com/dangerouslaser/proflame2-esp) (MIT, see its `NOTICE.md`); this project adds the runtime limit, boot-off rule, saved settings and a host-testable encoder.
 - `components/fireplace_page/`: the 24-hour history and optional header name for the web page.
+- `components/web_access/`: optional list of the only addresses the web page answers, for a controller behind a reverse proxy.
 - `firmware/`: example config (`fireplace.yaml`), board pin maps (`boards/`), optional packages (`packages/`) and the device's web page (`web/`).
 - `hardware/`: the rev A carrier board (`carrier/`) and a 3D-printed case for the perfboard build (`case/`).
 - `tests/host/`: encoder and decoder tests that run on a computer (`tests/host/run.sh`).
