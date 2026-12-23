@@ -157,6 +157,12 @@ class ProFlame2Component : public Component,
   uint8_t get_flame_level() const { return this->current_state_.flame_level; }
   uint8_t get_fan_level() const { return this->current_state_.fan_level; }
   bool is_thermostat_on() const { return this->current_state_.thermostat; }
+  // Milliseconds since the last frame went out (since boot if none has).
+  uint32_t ms_since_last_send() const { return millis() - this->last_transmission_; }
+  // Send the current state again, unchanged. Used by the thermostat to keep
+  // the receiver hearing from it; not a manual change, so the runtime clock
+  // is not restarted.
+  void resend_state() { this->queue_send(); }
   bool is_sending() const {
     return this->tx_pending_ || this->send_pending_ || this->extra_off_sends_ > 0;
   }

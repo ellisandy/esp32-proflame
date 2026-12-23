@@ -35,6 +35,12 @@
 # - After a restart the thermostat is always Off, like the fire.
 # - The thermostat's own ignitions and flame steps do not restart the
 #   runtime clock; turning the thermostat on or changing its setpoint does.
+# - While the thermostat has the fireplace in thermostat mode (lit or out at
+#   flame 0), it sends the same command again after "Thermostat resend
+#   interval" minutes with nothing sent, so the fireplace keeps hearing from
+#   it (0 = never). On 2026-12-22/23 the fire went out overnight after nine
+#   silent hours while the controller still had it at flame 6. Resends never
+#   follow an OFF and don't restart the runtime clock.
 
 substitutions:
   thermostat_min_on: "900"   # seconds (15 min); bench tests: -s thermostat_min_on 120
@@ -136,6 +142,19 @@ number:
     initial_value: 1
     restore_value: true
     optimistic: true
+  - platform: template
+    id: thermostat_resend_min
+    name: "Thermostat resend interval"
+    icon: mdi:repeat
+    entity_category: config
+    unit_of_measurement: "min"
+    min_value: 0
+    max_value: 120
+    step: 1
+    initial_value: 0
+    restore_value: true
+    optimistic: true
+    mode: box
   - platform: template
     id: thermostat_fan
     name: "Thermostat fan"
@@ -343,6 +362,17 @@ interval:
               }
               if (stepped || last == 0) id(thermostat_last_step_ms) = now ? now : 1;
             }
+          }
+
+          // Keep the fireplace hearing from us while it is in thermostat mode:
+          // resend the unchanged command after the set minutes of silence.
+          const float resend_min = id(thermostat_resend_min).state;
+          if (active && !step_aside && fp->in_thermostat_mode() && !fp->is_sending() &&
+              !std::isnan(resend_min) && resend_min >= 1.0f &&
+              fp->ms_since_last_send() >= (uint32_t) (resend_min * 60000.0f)) {
+            ESP_LOGI("thermostat", "Resending: flame %d, fan %d (%.0f min with nothing sent)",
+                     fp->get_flame_level(), fp->get_fan_level(), resend_min);
+            fp->resend_state();
           }
 
           uint8_t status = 0;
