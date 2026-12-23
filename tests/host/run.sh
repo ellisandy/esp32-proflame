@@ -10,6 +10,8 @@ c++ -std=c++17 -O1 -Wall -Wextra -I"$root/components/proflame2" \
   "$here/test_frame.cpp" "$root/components/proflame2/proflame2_decode.cpp" -o "$build/test_frame"
 c++ -std=c++17 -O1 -I"$root/components/proflame2" \
   "$root/components/proflame2/test/test_decode.cpp" "$root/components/proflame2/proflame2_decode.cpp" -o "$build/test_decode"
+c++ -std=c++17 -O1 -Wall -Wextra "$here/test_thermostat_rules.cpp" -o "$build/test_thermostat_rules"
+"$build/test_thermostat_rules"
 "$build/test_decode"
 manifest="$root/private/captures/flipper/Proflame_Full/manifest.json"
 secrets="$root/firmware/secrets.yaml"

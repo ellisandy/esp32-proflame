@@ -14,6 +14,7 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #include "esphome/components/binary_sensor/binary_sensor.h"  // esp32-proflame
 #include "esphome/components/sensor/sensor.h"
+#include "thermostat_rules.h"  // esp32-proflame
 #include "esphome/core/preferences.h"
 #include "proflame2_cc1101_regs.h"
 #include "proflame2_decode.h"
@@ -173,6 +174,8 @@ class ProFlame2Component : public Component,
   // Counts manual flame/power changes, so the thermostat can step aside.
   void note_manual_change() { this->manual_changes_++; }
   uint32_t get_manual_changes() const { return this->manual_changes_; }
+  // Counts every safety OFF (emergency off, runtime limit, restart while on).
+  uint32_t get_safety_offs() const { return this->safety_offs_; }
   // Counts manual fan changes: the thermostat then leaves the fan alone.
   void note_manual_fan() { this->manual_fan_changes_++; }
   uint32_t get_manual_fan_changes() const { return this->manual_fan_changes_; }
@@ -441,6 +444,7 @@ class ProFlame2Component : public Component,
   bool radio_ok_{false};
   uint8_t thermostat_status_{0};
   uint32_t manual_changes_{0};
+  uint32_t safety_offs_{0};
   uint32_t manual_fan_changes_{0};
   uint32_t runtime_limit_s_{12 * 3600};
   uint32_t last_user_command_ms_{0};
