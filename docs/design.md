@@ -128,7 +128,7 @@ Rules for sending:
 
 ## 6. Thermostat mode
 
-**Built (2026-12-21), low-flame behaviour added 2026-12-22 (see the header of `firmware/packages/thermostat.yaml`):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 120 -s thermostat_min_off 120`, in seconds). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a lost sensor turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light flickers orange while the thermostat has the fire lit and blue while the thermostat is on with the fire out (section 9.8).
+**Built (2026-12-21), low-flame behaviour added 2026-12-22 (see the header of `firmware/packages/thermostat.yaml`):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 120 -s thermostat_min_off 120`, in seconds). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a failed room sensor (6.4) turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light flickers orange while the thermostat has the fire lit and blue while the thermostat is on with the fire out (section 9.8).
 
 **Finding (2026-12-22, live tests):** cmd1's low two bits are a mode (00 manual off, 01 manual on, 10/11 thermostat), and in thermostat mode the flame level is the heat request (per jeffgregx2/HACS-Proflame2's protocol notes). On Jack's fireplace:
 - cmd1 0x03 with flame 6 from off: **beeps once and lights**.
@@ -174,6 +174,14 @@ On the night of 2026-12-22/23 the fire went out by itself after about nine hours
 1. Primary reading fresh → use it.
 2. Primary stale → switch to the other source, log a warning, show "sensor source" in HA.
 3. Both stale or out of range (below 5 °C or above 35 °C, or changing more than 3 °C in a minute) → **burner off**, thermostat stays in HEAT but reports "sensor fault", and an alert fires. It resumes by itself when a good reading returns.
+
+**Built (2026-12-24), local sensor only, stricter than the plan above:** a failed sensor sends a safety OFF, turns the thermostat **Off** and switches on "Room sensor problem". The fire stays out until a person chooses Heat again; it does not resume by itself, and Heat is refused while the problem lasts.
+
+- **Lost:** no usable reading for 5 minutes (`room_sensor_lost_s`).
+- **Impossible:** three readings in a row outside 5–35 °C (`room_sensor_min_c`, `room_sensor_max_c`). Such readings never reach the average, so a single one does nothing.
+- **Good again:** 12 usable readings in a row (2 minutes), which also flushes the average.
+- **Not built:** the 3 °C-per-minute rule. A wrong but believable jump still passes, softened by the 2-minute average.
+- A fire lit by hand is left alone: manual control doesn't use the sensor.
 
 ### 6.5 Manual use while in thermostat mode
 
