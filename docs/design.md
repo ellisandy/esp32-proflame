@@ -93,6 +93,13 @@ Wiring for the generic ESP32-S3 + CC1101 build (also in `firmware/boards/esp32s3
 
 CC1101 on SPI with GDO0 wired (needed for receive). Use 315 MHz tuned parts if available **(guess: Jack's module is a multi-band board; check its matching network)**.
 
+**Radio faults (built 2026-12-24, tested only against a simulated CC1101).** The controller reads the radio's main settings back before every command, after it, and every 10 s in between:
+
+- Settings lost (a power dip): it sets the radio up again and carries on.
+- No answer, or a command that breaks off: "Radio problem" turns on and the latest command is tried again, once a second after the first few tries, until it goes out. An OFF is never dropped, and it survives a restart.
+- Out for more than a minute with the fire on, or with an ON waiting: OFF is sent when the radio works again, and the thermostat turns Off.
+- The fireplace never confirms anything, so this shows that the radio sent the command, not that the fireplace heard it.
+
 ## 5. Manual controls (Home Assistant and on-device web UI)
 
 **Entity layout (Jack, 2026-12-17: "Yes").** Home Assistant and HomeKit see native entities, so neither needs templates:
@@ -128,7 +135,7 @@ Rules for sending:
 
 ## 6. Thermostat mode
 
-**Built (2026-12-21), low-flame behaviour added 2026-12-22 (see the header of `firmware/packages/thermostat.yaml`):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 120 -s thermostat_min_off 120`, in seconds). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a lost sensor turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light flickers orange while the thermostat has the fire lit and blue while the thermostat is on with the fire out (section 9.8).
+**Built (2026-12-21), low-flame behaviour added 2026-12-22 (see the header of `firmware/packages/thermostat.yaml`):** `firmware/packages/thermostat.yaml`, ESPHome's `thermostat` climate on the ESP32 with the SHT40 (`packages/sht40.yaml`). Heat/Off, setpoint 15.5–26.5 °C (60–80 °F), deadband and overrun 0.5 °C, minimum on/off 15 min (substitutions `thermostat_min_on`/`thermostat_min_off`; bench tests use `-s thermostat_min_on 120 -s thermostat_min_off 120`, in seconds). Boots Off. A manual change to the fire turns the thermostat off and leaves the fire as set; the runtime limit, emergency off or a failed room sensor (6.4) turn it off and the fire stays out. Thermostat ignitions don't restart the runtime clock; turning it on or changing the setpoint does. The status light flickers orange while the thermostat has the fire lit and blue while the thermostat is on with the fire out (section 9.8).
 
 **Finding (2026-12-22, live tests):** cmd1's low two bits are a mode (00 manual off, 01 manual on, 10/11 thermostat), and in thermostat mode the flame level is the heat request (per jeffgregx2/HACS-Proflame2's protocol notes). On Jack's fireplace:
 - cmd1 0x03 with flame 6 from off: **beeps once and lights**.
@@ -175,6 +182,14 @@ On the night of 2026-12-22/23 the fire went out by itself after about nine hours
 2. Primary stale → switch to the other source, log a warning, show "sensor source" in HA.
 3. Both stale or out of range (below 5 °C or above 35 °C, or changing more than 3 °C in a minute) → **burner off**, thermostat stays in HEAT but reports "sensor fault", and an alert fires. It resumes by itself when a good reading returns.
 
+**Built (2026-12-24), local sensor only, stricter than the plan above:** a failed sensor sends a safety OFF, turns the thermostat **Off** and switches on "Room sensor problem". The fire stays out until a person chooses Heat again; it does not resume by itself, and Heat is refused while the problem lasts.
+
+- **Lost:** no usable reading for 5 minutes (`room_sensor_lost_s`).
+- **Impossible:** three readings in a row outside 5–35 °C (`room_sensor_min_c`, `room_sensor_max_c`). Such readings never reach the average, so a single one does nothing.
+- **Good again:** 12 usable readings in a row (2 minutes), which also flushes the average.
+- **Not built:** the 3 °C-per-minute rule. A wrong but believable jump still passes, softened by the 2-minute average.
+- A fire lit by hand is left alone: manual control doesn't use the sensor.
+
 ### 6.5 Manual use while in thermostat mode
 
 - A manual on/off or flame change from HA, the web UI or the OEM remote **switches the thermostat to OFF** (manual wins). This is the simplest rule to reason about.
@@ -210,7 +225,7 @@ Jack's reasoning: in a power cut the controller and the fireplace both lose powe
 The ESP32 can also restart **on its own** while the fireplace stays powered and possibly lit: a crash, the watchdog, an OTA update, or the USB cable being unplugged. To make "come up off" true in that case too:
 
 1. On boot, read `burner_on`.
-2. If it says the burner was on, **send OFF once** (3 repeats), log "restarted while burner on, sent OFF", and raise an alert.
+2. If it says the burner was on (or an OFF was still waiting for the radio), **send OFF once** (3 repeats), log "restarted while burner on, sent OFF", and raise an alert.
 3. Otherwise send nothing.
 4. Clear `burner_on`, publish OFF to HA, start idle.
 

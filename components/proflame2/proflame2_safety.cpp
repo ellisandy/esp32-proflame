@@ -50,6 +50,7 @@ void ProFlame2Component::safety_setup_() {
         stored.runtime_limit_s >= 1800)
       this->runtime_limit_s_ = stored.runtime_limit_s;
     this->boot_off_pending_ = stored.burner_on != 0;
+    this->burner_maybe_on_ = this->boot_off_pending_;
   }
   this->current_state_.power = false;
   this->current_state_.light_level = 0;  // light can't be on with power off
@@ -126,9 +127,10 @@ void ProFlame2Component::safety_off(const char *reason) {
 }
 
 void ProFlame2Component::save_settings_() {
+  if (this->current_state_.power) this->burner_maybe_on_ = true;
   PersistedSettings now_s{};
   now_s.version = kSettingsVersion;
-  now_s.burner_on = (this->current_state_.power || this->boot_off_pending_) ? 1 : 0;
+  now_s.burner_on = (this->burner_maybe_on_ || this->boot_off_pending_) ? 1 : 0;
   now_s.flame = this->current_state_.flame_level;
   now_s.fan = this->current_state_.fan_level;
   now_s.light = this->current_state_.power ? this->current_state_.light_level
@@ -162,6 +164,7 @@ void ProFlame2Component::safety_loop_() {
       this->safety_off("restarted while burner on");
     } else {
       ESP_LOGE(TAG, "Restarted while burner on, but no remote identity: cannot send OFF");
+      this->burner_maybe_on_ = false;
     }
   }
 

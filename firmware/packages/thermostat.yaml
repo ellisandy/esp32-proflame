@@ -30,8 +30,14 @@
 # - A manual flame or on/off change turns the thermostat off and leaves the
 #   fire as set (sent as a plain command). A manual fan change beeps and
 #   keeps your speed; the thermostat carries on.
-# - The runtime limit, emergency off and a lost sensor turn the thermostat
-#   off, and the fire stays out, whether it was heating or idle at the time.
+# - The runtime limit, emergency off and a failed room sensor turn the
+#   thermostat off, and the fire stays out, whether it was heating or idle at
+#   the time.
+# - The sensor counts as failed after 5 min without a usable reading, or after
+#   3 readings in a row outside 5-35 °C (41-95 °F). "Room sensor problem" is
+#   on until 12 good readings in a row (2 min), and Heat is refused meanwhile.
+#   The thermostat stays Off afterwards: choose Heat again yourself. Manual
+#   control doesn't need the sensor and keeps working.
 # - After a restart the thermostat is always Off, like the fire.
 # - The thermostat's own ignitions and flame steps do not restart the
 #   runtime clock; turning the thermostat on or changing its setpoint does.
@@ -49,8 +55,14 @@ substitutions:
   thermostat_step_s: "60"    # at most one flame step per this many seconds
   thermostat_settle_s: "5"   # wait after a setpoint change before deciding
   thermostat_relight_gap_s: "60"  # never relight sooner than this after going out
+  room_sensor_lost_s: "300"  # no usable reading for this long: sensor failed
+  room_sensor_min_c: "5"     # readings outside this range are impossible
+  room_sensor_max_c: "35"
 
 globals:
+  # Whether the room sensor can be trusted (thermostat_rules.h).
+  - id: room_sensor_watch
+    type: esphome::proflame2::RoomSensorWatch
   # Set when a manual change hands the fire back to the user, so the
   # thermostat's own "idle" step doesn't then put the fire out.
   - id: thermostat_release_fire
@@ -178,9 +190,21 @@ sensor:
     entity_category: diagnostic
     accuracy_decimals: 1
     filters:
+      # Impossible readings never reach the average.
+      - lambda: |-
+          if (!id(room_sensor_watch).accept(x, ${room_sensor_min_c}, ${room_sensor_max_c}, millis()))
+            return {};
+          return x;
       - sliding_window_moving_average:
           window_size: 12
           send_every: 1
+
+binary_sensor:
+  - platform: template
+    id: room_sensor_problem
+    name: "Room sensor problem"
+    device_class: problem
+    entity_category: diagnostic
 
 climate:
   - platform: thermostat
@@ -208,6 +232,9 @@ climate:
     heat_action:
       - lambda: |-
           auto *fp = id(fireplace);
+          // Never light on a failed sensor; the interval below then turns the
+          // thermostat Off.
+          if (id(room_sensor_watch).fault() != nullptr) return;
           if (std::isnan(id(room_temperature_smoothed).state)) return;
           ESP_LOGI("thermostat", "Heat: %.1f °C below setpoint %.1f °C, lighting",
                    id(room_temperature_smoothed).state, id(fireplace_thermostat).target_temperature);
@@ -279,6 +306,19 @@ interval:
           const bool active = th->mode == climate::CLIMATE_MODE_HEAT;
           bool step_aside = false;
           const char *why = "";
+          // A failed room sensor: fire out with a safety OFF, thermostat Off.
+          const char *sensor_fault =
+              id(room_sensor_watch).check(millis(), ${room_sensor_lost_s} * 1000UL);
+          if (!id(room_sensor_problem).has_state() ||
+              id(room_sensor_problem).state != (sensor_fault != nullptr)) {
+            if (sensor_fault != nullptr) {
+              ESP_LOGW("thermostat", "Fault: %s", sensor_fault);
+            } else if (id(room_sensor_problem).has_state()) {
+              ESP_LOGI("thermostat", "Room sensor is good again; the thermostat stays Off until Heat is chosen");
+            }
+            id(room_sensor_problem).publish_state(sensor_fault != nullptr);
+          }
+          if (active && sensor_fault != nullptr && burning) fp->safety_off(sensor_fault);
           // A person's flame/on-off command or any safety OFF (emergency off,
           // runtime limit, restart) turns the thermostat Off, whether it was
           // heating or idle: see thermostat_rules.h.
@@ -288,6 +328,9 @@ interval:
                   was_burning, burning)) {
             step_aside = true; why = r;
             if (fp->get_manual_changes() != seen_manual) id(thermostat_release_fire) = true;
+          }
+          if (active && sensor_fault != nullptr) {
+            step_aside = true; why = sensor_fault;
           }
           seen_manual = fp->get_manual_changes();
           seen_safety = fp->get_safety_offs();
@@ -305,6 +348,16 @@ interval:
             auto call = th->make_call();
             call.set_mode(climate::CLIMATE_MODE_OFF);
             call.perform();
+          }
+
+          // Off with the fire out, but still "heating" because the minimum
+          // on time is running: end that now. Otherwise choosing Heat again
+          // before it runs out changes nothing and never lights.
+          if (th->mode == climate::CLIMATE_MODE_OFF && !fp->is_lit() &&
+              th->action == climate::CLIMATE_ACTION_HEATING) {
+            th->set_heating_minimum_run_time_in_sec(1);
+            th->refresh();
+            th->set_heating_minimum_run_time_in_sec(${thermostat_min_on});
           }
 
           // A person changed the setpoint or turned Heat on: once it has
