@@ -93,6 +93,13 @@ Wiring for the generic ESP32-S3 + CC1101 build (also in `firmware/boards/esp32s3
 
 CC1101 on SPI with GDO0 wired (needed for receive). Use 315 MHz tuned parts if available **(guess: Jack's module is a multi-band board; check its matching network)**.
 
+**Radio faults (built 2026-12-24, tested only against a simulated CC1101).** The controller reads the radio's main settings back before every command, after it, and every 10 s in between:
+
+- Settings lost (a power dip): it sets the radio up again and carries on.
+- No answer, or a command that breaks off: "Radio problem" turns on and the latest command is tried again, once a second after the first few tries, until it goes out. An OFF is never dropped, and it survives a restart.
+- Out for more than a minute with the fire on, or with an ON waiting: OFF is sent when the radio works again, and the thermostat turns Off.
+- The fireplace never confirms anything, so this shows that the radio sent the command, not that the fireplace heard it.
+
 ## 5. Manual controls (Home Assistant and on-device web UI)
 
 **Entity layout (Jack, 2026-12-17: "Yes").** Home Assistant and HomeKit see native entities, so neither needs templates:
@@ -218,7 +225,7 @@ Jack's reasoning: in a power cut the controller and the fireplace both lose powe
 The ESP32 can also restart **on its own** while the fireplace stays powered and possibly lit: a crash, the watchdog, an OTA update, or the USB cable being unplugged. To make "come up off" true in that case too:
 
 1. On boot, read `burner_on`.
-2. If it says the burner was on, **send OFF once** (3 repeats), log "restarted while burner on, sent OFF", and raise an alert.
+2. If it says the burner was on (or an OFF was still waiting for the radio), **send OFF once** (3 repeats), log "restarted while burner on, sent OFF", and raise an alert.
 3. Otherwise send nothing.
 4. Clear `burner_on`, publish OFF to HA, start idle.
 

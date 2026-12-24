@@ -161,7 +161,10 @@ void ProFlame2Component::loop() {
     }
     this->send_pending_ = false;
     this->buffer_dirty_ = false;
+    if (!this->current_state_.power) this->burner_maybe_on_ = false;
   }
+
+  this->check_radio_();  // esp32-proflame
 
   if (this->send_pending_) {
     const uint32_t now = millis();
@@ -173,9 +176,14 @@ void ProFlame2Component::loop() {
     // send_pending_=true so the failed packet's intent is preserved.
     // We just clear the error state and let the existing path below
     // re-send current_state_ — the original user input isn't lost.
+    // esp32-proflame: it keeps trying for as long as it takes, once a second
+    // after the first few failures, and logs only those first few.
+    const uint32_t retry_ms = this->tx_errors_in_row_ > kRadioProblemTxErrors
+                                  ? kRadioRetryMs : MIN_TRANSMISSION_INTERVAL;
     if (this->tx_state_ == TX_ERROR &&
-        (now - this->last_transmission_ >= MIN_TRANSMISSION_INTERVAL)) {
-      ESP_LOGW(TAG, "Recovering from TX_ERROR — re-queuing dropped packet");
+        (now - this->last_transmission_ >= retry_ms)) {
+      if (this->tx_errors_in_row_ <= kRadioProblemTxErrors)
+        ESP_LOGW(TAG, "Recovering from TX_ERROR — re-queuing dropped packet");
       this->tx_state_ = TX_IDLE;
       this->tx_repeat_left_ = 0;
     }
@@ -337,16 +345,90 @@ void ProFlame2Component::configure_cc1101() {
 
   // esp32-proflame: read the frequency back so a radio that does not keep
   // its settings (wiring, power) shows up at boot instead of at the fireplace.
+  const bool was_ok = this->radio_ok_;
+  this->radio_ok_ = this->radio_has_settings_();
+  // Runs again every few seconds while the radio is out: log changes only.
+  if (this->radio_ok_ == was_ok && this->radio_checked_) return;
+  this->radio_checked_ = true;
   const uint32_t freq = (uint32_t(this->read_register(CC1101_FREQ2)) << 16) |
                         (uint32_t(this->read_register(CC1101_FREQ1)) << 8) |
                         this->read_register(CC1101_FREQ0);
-  this->radio_ok_ = freq == 0x0C1D89;
-  if (freq == 0x0C1D89) {
+  if (this->radio_ok_) {
     ESP_LOGI(TAG, "CC1101 settings verified (FREQ 0x%06X)", (unsigned) freq);
   } else {
     ESP_LOGW(TAG, "CC1101 did not keep its settings: FREQ reads 0x%06X, expected 0x0C1D89",
              (unsigned) freq);
   }
+}
+
+// ======== esp32-proflame: noticing and repairing a radio fault ===========
+
+// Whether the radio answers and still has its transmit settings. A dead or
+// unplugged module reads all zeros or all ones; one that lost power for a
+// moment is back at its factory settings. Only plain settings registers are
+// compared: calibration rewrites some of the others.
+bool ProFlame2Component::radio_has_settings_() {
+  static const uint8_t kCompare[] = {CC1101_FREQ2,   CC1101_FREQ1,   CC1101_FREQ0,
+                                     CC1101_MDMCFG4, CC1101_MDMCFG3, CC1101_MDMCFG2,
+                                     CC1101_PKTCTRL0, CC1101_FREND0};
+  for (const uint8_t reg : kCompare) {
+    for (const auto &entry : CC1101_CONFIG_TX) {
+      if (entry[0] == reg && this->read_register(reg) != entry[1]) return false;
+    }
+  }
+  return true;
+}
+
+// Check the radio, and set it up again if it needs that. False: still no good.
+bool ProFlame2Component::ensure_radio_() {
+  if (this->radio_has_settings_()) {
+    if (!this->radio_ok_) ESP_LOGI(TAG, "CC1101 is answering again");
+    this->radio_ok_ = true;
+    return true;
+  }
+  if (this->radio_ok_) ESP_LOGW(TAG, "CC1101 lost its settings or stopped answering: setting it up again");
+  this->reinit_radio_();
+  return this->radio_ok_;
+}
+
+// Between commands, so a fault shows before the next OFF needs the radio.
+void ProFlame2Component::check_radio_() {
+  if (!this->spi_ready_ || this->send_pending_ || this->rx_active_ ||
+      this->tx_state_ != TX_IDLE || this->tx_repeat_left_ > 0 ||
+      this->learn_state_ != LearnState::kIdle || this->radio_mode_ != RadioMode::kTx)
+    return;
+  const uint32_t now = millis();
+  if (now - this->last_radio_check_ms_ < kRadioCheckMs) return;
+  this->last_radio_check_ms_ = now;
+  if (!this->ensure_radio_()) {
+    if (this->radio_out_since_ms_ == 0) this->radio_out_since_ms_ = now | 1;
+    return;
+  }
+  this->off_after_outage_();
+  if (!this->send_pending_) this->radio_out_since_ms_ = 0;
+}
+
+// The radio works again after more than a minute out. Nobody could control the
+// fire in that time, and an ON still waiting would light it long after someone
+// asked. Send OFF instead; a shorter outage carries on as if nothing happened.
+void ProFlame2Component::off_after_outage_() {
+  if (this->radio_out_since_ms_ == 0 || !this->current_state_.power) return;
+  if (millis() - this->radio_out_since_ms_ > kRadioOutageMs)
+    this->safety_off("radio was out of action");
+}
+
+// A command didn't go out. current_state_ already holds what the user wants,
+// so queue it again; loop() retries.
+void ProFlame2Component::tx_failed_() {
+  this->tx_state_ = TX_ERROR;
+  if (this->radio_out_since_ms_ == 0) this->radio_out_since_ms_ = millis() | 1;
+  if (this->tx_errors_in_row_ < 255) this->tx_errors_in_row_++;
+  if (this->tx_errors_in_row_ == kRadioProblemTxErrors)
+    ESP_LOGE(TAG, "%s not sent: the radio is not working. Trying again until it goes out",
+             this->current_state_.power ? "Command" : "OFF");
+  this->tx_repeat_left_ = 0;
+  this->send_pending_ = true;
+  this->buffer_dirty_ = true;
 }
 
 void ProFlame2Component::reinit_radio_() {
@@ -504,6 +586,16 @@ void ProFlame2Component::transmit_command() {
     return;
   }
 
+  // esp32-proflame: never count on a radio that isn't there. Without this a
+  // dead one reads as "sent" and an OFF is lost.
+  this->set_radio_mode_(RadioMode::kTx);
+  if (!this->ensure_radio_()) {
+    this->last_transmission_ = now;
+    this->tx_failed_();
+    return;
+  }
+  this->off_after_outage_();
+
   ESP_LOGD(TAG, "=== TRANSMIT DEBUG ===");
   ESP_LOGD(TAG,
            "State: Power=%d, Pilot=%s, Flame=%d, Fan=%d, Light=%d, Aux=%d, "
@@ -514,6 +606,7 @@ void ProFlame2Component::transmit_command() {
            this->current_state_.light_level, this->current_state_.aux_power,
            this->current_state_.secondary_flame);
 
+  this->tx_power_ = this->current_state_.power;  // esp32-proflame
   uint8_t packet[12];
   this->build_packet(packet);
 
@@ -634,31 +727,21 @@ void ProFlame2Component::service_tx_() {
   const uint8_t txbytes = txbytes_raw & 0x7F;
 
   if (underflow || marc == 0x16) {
-    ESP_LOGE(TAG, "TX error: MARCSTATE=0x%02X TXBYTES=0x%02X (underflow=%d)",
+    if (this->tx_errors_in_row_ < kRadioProblemTxErrors) ESP_LOGE(TAG, "TX error: MARCSTATE=0x%02X TXBYTES=0x%02X (underflow=%d)",
              marc, txbytes_raw, underflow);
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
-    this->tx_state_ = TX_ERROR;
-    this->tx_errors_in_row_++;  // esp32-proflame: radio problem signal
-    this->tx_repeat_left_ = 0;
-    // Re-queue: current_state_ already holds the user's intent; the recovery
-    // branch in loop() will retry once MIN_TRANSMISSION_INTERVAL elapses.
-    this->send_pending_ = true;
-    this->buffer_dirty_ = true;
+    this->tx_failed_();  // esp32-proflame: re-queues the current state
     return;
   }
 
   if (now - this->tx_start_ms_ > 2000) {
-    ESP_LOGE(TAG, "TX timeout: MARCSTATE=0x%02X TXBYTES=%u pos=%u/%u", marc,
+    if (this->tx_errors_in_row_ < kRadioProblemTxErrors) ESP_LOGE(TAG, "TX timeout: MARCSTATE=0x%02X TXBYTES=%u pos=%u/%u", marc,
              txbytes, static_cast<unsigned>(this->tx_pos_),
              static_cast<unsigned>(this->tx_len_));
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
-    this->tx_state_ = TX_ERROR;
-    this->tx_errors_in_row_++;  // esp32-proflame: radio problem signal
-    this->tx_repeat_left_ = 0;
-    this->send_pending_ = true;
-    this->buffer_dirty_ = true;
+    this->tx_failed_();  // esp32-proflame
     return;
   }
 
@@ -689,6 +772,14 @@ void ProFlame2Component::service_tx_() {
   // Completion for fixed-length packet mode
   if (this->tx_pos_ >= this->tx_len_ && txbytes == 0 &&
       (marc == 0x01 || marc == 0x00)) {
+    // esp32-proflame: a radio that died or lost power mid-command also looks
+    // finished. It only counts if the radio still has its settings.
+    if (!this->radio_has_settings_()) {
+      this->tx_failed_();
+      return;
+    }
+    if (!this->tx_power_) this->burner_maybe_on_ = false;
+    this->radio_out_since_ms_ = 0;
     this->send_strobe(CC1101_SIDLE);
     this->send_strobe(CC1101_SFTX);
     this->tx_state_ = TX_IDLE;

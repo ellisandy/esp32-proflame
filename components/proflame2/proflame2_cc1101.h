@@ -389,6 +389,12 @@ class ProFlame2Component : public Component,
   // — FOCCFG, AGCCTRL2/1/0 — at envelope-detector values that the TX table
   // doesn't reset) so the next transmit is on a clean register set.
   void reinit_radio_();
+  // esp32-proflame: noticing and repairing a radio fault.
+  bool radio_has_settings_();
+  bool ensure_radio_();
+  void check_radio_();
+  void tx_failed_();
+  void off_after_outage_();
 
   uint8_t calculate_checksum(uint8_t cmd_byte, uint8_t c_const, uint8_t d_const);
   uint8_t calculate_parity(uint16_t data);
@@ -442,6 +448,17 @@ class ProFlame2Component : public Component,
   bool identity_configured_{false};
   bool identity_warned_{false};
   bool radio_ok_{false};
+  // esp32-proflame: radio fault recovery.
+  static constexpr uint32_t kRadioCheckMs = 10000;
+  static constexpr uint32_t kRadioRetryMs = 1000;
+  static constexpr uint32_t kRadioOutageMs = 60000;
+  bool radio_checked_{false};
+  uint32_t radio_out_since_ms_{0};  // 0 = working
+  uint32_t last_radio_check_ms_{0};
+  bool tx_power_{false};  // power bit of the command being sent
+  // Set by any ON; cleared only when an OFF has gone out. Kept in flash, so a
+  // restart while an OFF is still waiting sends it.
+  bool burner_maybe_on_{false};
   uint8_t thermostat_status_{0};
   uint32_t manual_changes_{0};
   uint32_t safety_offs_{0};
